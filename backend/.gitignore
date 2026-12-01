@@ -32,21 +32,3 @@ out/
 /dist/
 /nbdist/
 /.nb-gradle/
-
-
-
-# Python
-data-pipeline/venv/
-__pycache__/
-*.pyc
-
-# Env secrets
-.env
-*.env.local
-
-# Java/Gradle build output
-backend/build/
-backend/.gradle/
-
-# IDE
-.vscode/

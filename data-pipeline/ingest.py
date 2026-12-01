@@ -1,8 +1,14 @@
 import requests
 import psycopg2
+from datetime import datetime
 from decimal import Decimal
 
+from env import load_env, require
+
 FPL_BASE_URL = "https://fantasy.premierleague.com/api"
+
+# keep in sync with MatchService.MIN_PRICE in the backend
+MIN_PRICE = Decimal("3.5")
 
 def fetch_bootstrap_data():
     response = requests.get(f"{FPL_BASE_URL}/bootstrap-static/")
@@ -26,7 +32,37 @@ def upsert_teams(cursor, teams):
             (team_id, name, short_name)
         )
 
+def apply_fpl_price_change(current_price, old_fpl_cost, new_fpl_cost):
+    """Move a player's in-game price by however much their real FPL price changed.
+
+    now_cost is the in-game market price: it starts at FPL's price and is then moved by simulated
+    matches. Overwriting it with FPL's price on every refresh would erase those in-game movements,
+    so only the real-world *change* since the last refresh is applied.
+
+    Returns (new in-game price, applied delta).
+    """
+    if old_fpl_cost is None:
+        # first refresh since fpl_cost was introduced: no baseline yet, so just record one
+        return current_price, Decimal("0")
+
+    new_price = current_price + (new_fpl_cost - old_fpl_cost)
+    if new_price < current_price:
+        # same floor as the backend: never pushed below MIN_PRICE (a price already below it can't fall further)
+        new_price = max(new_price, min(current_price, MIN_PRICE))
+    return new_price, new_price - current_price
+
+
+def fetch_current_prices(cursor):
+    # lock every player row so a match simulated mid-refresh can't interleave with these price updates
+    cursor.execute("SELECT id, now_cost, fpl_cost FROM players FOR UPDATE")
+    return {player_id: (now_cost, fpl_cost) for player_id, now_cost, fpl_cost in cursor.fetchall()}
+
+
 def upsert_players(cursor, players):
+    current_prices = fetch_current_prices(cursor)
+    refreshed_at = datetime.now()
+    price_changes = 0
+
     for player in players:
         player_id = player["id"]        # PK — fail loudly
         team_id = player["team"]        # FK — also fail loudly, since a player with no team is meaningless data
@@ -37,7 +73,13 @@ def upsert_players(cursor, players):
 
         position_id = player.get("element_type")
         total_points = player.get("total_points", 0)
-        now_cost = Decimal(player.get("now_cost", 0)) / Decimal(10) # must convert from integer to decimal since FPL API returns cost in tenths of a million
+        fpl_cost = Decimal(player.get("now_cost", 0)) / Decimal(10) # must convert from integer to decimal since FPL API returns cost in tenths of a million
+
+        if player_id in current_prices:
+            current_price, old_fpl_cost = current_prices[player_id]
+            now_cost, delta = apply_fpl_price_change(current_price, old_fpl_cost, fpl_cost)
+        else:
+            now_cost, delta = fpl_cost, Decimal("0")  # new player: the in-game price starts at FPL's
         selected_by_percent = float(player.get("selected_by_percent", 0))
         minutes = player.get("minutes", 0)
         goals_scored = player.get("goals_scored", 0)
@@ -53,18 +95,19 @@ def upsert_players(cursor, players):
         cursor.execute(
             """
             INSERT INTO players (
-                id, name, team_id, position_id, total_points, now_cost,
+                id, name, team_id, position_id, total_points, now_cost, fpl_cost,
                 selected_by_percent, minutes, goals_scored, assists,
                 clean_sheets, goals_conceded, own_goals, penalties_saved,
                 penalties_missed, yellow_cards, red_cards
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (id) DO UPDATE SET
                 name = EXCLUDED.name,
                 team_id = EXCLUDED.team_id,
                 position_id = EXCLUDED.position_id,
                 total_points = EXCLUDED.total_points,
                 now_cost = EXCLUDED.now_cost,
+                fpl_cost = EXCLUDED.fpl_cost,
                 selected_by_percent = EXCLUDED.selected_by_percent,
                 minutes = EXCLUDED.minutes,
                 goals_scored = EXCLUDED.goals_scored,
@@ -78,12 +121,22 @@ def upsert_players(cursor, players):
                 red_cards = EXCLUDED.red_cards
             """,
             (
-                player_id, name, team_id, position_id, total_points, now_cost,
+                player_id, name, team_id, position_id, total_points, now_cost, fpl_cost,
                 selected_by_percent, minutes, goals_scored, assists,
                 clean_sheets, goals_conceded, own_goals, penalties_saved,
                 penalties_missed, yellow_cards, red_cards
             )
         )
+
+        if delta != 0:
+            # logged with no match: a real-world FPL price change, not an in-game one
+            cursor.execute(
+                "INSERT INTO price_changes (player_id, match_id, delta, changed_at) VALUES (%s, NULL, %s, %s)",
+                (player_id, delta, refreshed_at)
+            )
+            price_changes += 1
+
+    print(f"  applied {price_changes} real-world price changes")
 
 def upsert_fixtures(cursor, fixtures):
     for fixture in fixtures:
@@ -107,6 +160,7 @@ def upsert_fixtures(cursor, fixtures):
         )
 
 def main():
+    load_env()
     print("Fetching bootstrap data (teams + players)...")
     bootstrap = fetch_bootstrap_data()
     teams = bootstrap["teams"]
@@ -122,7 +176,7 @@ def main():
         port=5432,
         dbname="tikitecha",
         user="postgres",
-        password="password123"
+        password=require("POSTGRES_PASSWORD")
     )
 
     try:

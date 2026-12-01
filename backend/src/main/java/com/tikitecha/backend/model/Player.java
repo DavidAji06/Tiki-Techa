@@ -22,8 +22,13 @@ public class Player {
     @Column(name = "total_points", nullable = false)
     private Integer totalPoints;
 
+    /** In-game market price: starts at FPL's price, then moved by simulated matches and real-world FPL changes. */
     @Column(name = "now_cost", nullable = false)
     private BigDecimal nowCost;
+
+    /** FPL's real price as of the last ingest; the baseline ingest.py uses to apply only real-world changes. */
+    @Column(name = "fpl_cost")
+    private BigDecimal fplCost;
 
     @Column(name = "selected_by_percent", nullable = false)
     private Double selectedByPercent;
@@ -72,6 +77,8 @@ public class Player {
     public void setTotalPoints(Integer totalPoints) { this.totalPoints = totalPoints; }
     public BigDecimal getNowCost() { return nowCost; }
     public void setNowCost(BigDecimal nowCost) { this.nowCost = nowCost; }
+    public BigDecimal getFplCost() { return fplCost; }
+    public void setFplCost(BigDecimal fplCost) { this.fplCost = fplCost; }
     public Double getSelectedByPercent() { return selectedByPercent; }
     public void setSelectedByPercent(Double selectedByPercent) { this.selectedByPercent = selectedByPercent; }
     public Integer getMinutes() { return minutes; }

@@ -349,7 +349,7 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
                 continue;
             }
             BigDecimal desired = desiredPriceChange(predicted, scorers.contains(player.getId()));
-            BigDecimal movedToday = priceChangeRepository.sumDeltaSince(player.getId(), startOfDay);
+            BigDecimal movedToday = priceChangeRepository.sumMatchDeltaSince(player.getId(), startOfDay);
             BigDecimal delta = capPriceChange(desired, movedToday, player.getNowCost());
 
             if (delta.signum() == 0) {

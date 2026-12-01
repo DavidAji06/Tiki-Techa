@@ -51,6 +51,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 **Data Pipeline**
 - Python script ingesting real Premier League team, player, and fixture data from the official FPL API
 - UPSERT semantics (safe to re-run for weekly data refreshes) with transactional rollback on failure
+- Refreshes never erase the in-game market: FPL's real price is stored separately (`fpl_cost`), and a refresh moves each in-game price only by how much the real price changed since the last refresh. These real-world changes are written to the same `price_changes` log as match-driven ones, so every price can be traced back through the log
 - Correct currency handling: prices stored as `BigDecimal`/`Decimal` throughout, never floating point
 
 **Player Data API**
@@ -99,6 +100,12 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 ## Getting Started
 
 This project now runs **three** backend-adjacent processes alongside the frontend: PostgreSQL, the Spring Boot API, and the Python valuation service. Start them in this order.
+
+**0. Configure secrets**
+```bash
+cp .env.example .env   # then set POSTGRES_PASSWORD and JWT_SECRET (e.g. `openssl rand -hex 32`)
+```
+The repo-root `.env` is git-ignored and read by docker compose, the backend and the data pipeline. Real environment variables take precedence.
 
 **1. Start PostgreSQL**
 ```bash

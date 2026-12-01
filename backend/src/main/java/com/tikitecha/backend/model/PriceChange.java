@@ -5,8 +5,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * One applied movement of a player's market price. Doubles as an audit log and as the
- * source of truth for the daily price-movement cap (see MatchService).
+ * One applied movement of a player's market price, so every price can be explained from this log.
+ * Changes caused by a simulated match reference that match; real-world FPL price changes applied by
+ * data-pipeline/ingest.py have no match. Match-driven rows also drive the daily cap (see MatchService).
  */
 @Entity
 @Table(name = "price_changes", indexes = @Index(name = "idx_price_changes_player_time", columnList = "player_id, changed_at"))

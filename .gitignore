@@ -1,0 +1,12 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Local secrets (copy .env.example to .env)
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
