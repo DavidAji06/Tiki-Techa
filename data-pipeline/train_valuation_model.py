@@ -1,46 +1,56 @@
 import pandas as pd
 from sklearn.linear_model import LinearRegression
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_absolute_error
 import joblib
 
-FEATURES = ["minutes", "total_points", "goals_scored", "assists", "clean_sheets"]
+from features import FEATURES, RAW_STATS, per_gameweek_features
+
+# fraction of gameweeks (by round, in time order) used for training; the rest is the test set
+TRAIN_FRACTION = 0.8
+
 
 def build_training_data(df):
-    df = df.sort_values(["player_id", "round"])
+    df = df.sort_values(["player_id", "round"]).copy()
+    grouped = df.groupby("player_id")
 
-    # predict next gameweek's points from this gameweek's stats
-    df["next_points"] = df.groupby("player_id")["total_points"].shift(-1)
-    df = df.dropna(subset=["next_points"])
+    # season-to-date totals as of the end of each gameweek — the same thing the
+    # players table holds at serving time
+    totals = grouped[RAW_STATS].cumsum()
+    gameweeks = grouped.cumcount() + 1
 
-    return df
+    features = pd.DataFrame(
+        [per_gameweek_features(row, gw) for row, gw in zip(totals.to_dict("records"), gameweeks)],
+        index=df.index,
+    )
+    df = pd.concat([df, features], axis=1)
+
+    # target: the points scored in the *next* gameweek
+    df["next_points"] = grouped["total_points"].shift(-1)
+    return df.dropna(subset=["next_points"])
+
 
 def main():
-    df = pd.read_csv("player_gameweek_history.csv")
-    df = build_training_data(df)
+    df = build_training_data(pd.read_csv("player_gameweek_history.csv"))
 
-    X = df[FEATURES]
-    y = df["next_points"]
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42
-    )
+    # split by time rather than at random: rows from the same player's season are
+    # strongly correlated, so a random split leaks the future into training
+    rounds = sorted(df["round"].unique())
+    cutoff = rounds[int(len(rounds) * TRAIN_FRACTION) - 1]
+    train, test = df[df["round"] <= cutoff], df[df["round"] > cutoff]
 
     model = LinearRegression()
-    model.fit(X_train, y_train)
+    model.fit(train[FEATURES], train["next_points"])
 
-    predictions = model.predict(X_test)
-    mae = mean_absolute_error(y_test, predictions)
+    mae = mean_absolute_error(test["next_points"], model.predict(test[FEATURES]))
+    baseline_mae = mean_absolute_error(test["next_points"], [train["next_points"].mean()] * len(test))
 
-    baseline_prediction = y_train.mean()
-    baseline_mae = mean_absolute_error(y_test, [baseline_prediction] * len(y_test))
-
-    print(f"Trained on {len(X_train)} examples, tested on {len(X_test)}")
-    print(f"Model MAE: {mae:.3f} points")
+    print(f"Trained on rounds <= {cutoff} ({len(train)} rows), tested on later rounds ({len(test)} rows)")
+    print(f"Model MAE:    {mae:.3f} points")
     print(f"Baseline MAE: {baseline_mae:.3f} points")
 
     joblib.dump(model, "valuation_model.joblib")
     print("Model saved to valuation_model.joblib")
+
 
 if __name__ == "__main__":
     main()

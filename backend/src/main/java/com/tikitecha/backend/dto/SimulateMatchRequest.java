@@ -1,16 +1,11 @@
 package com.tikitecha.backend.dto;
 
-public class SimulateMatchRequest{
-    private Long homeSquadId;
-    private Long awaySquadId;
+/** The home side is always the authenticated user's own squad, so only the opponent is sent. */
+public class SimulateMatchRequest {
+    private Long opponentSquadId;
 
     public SimulateMatchRequest() {}
 
-    public Long getHomeSquadId() {
-        return homeSquadId;
-    }
-
-    public Long getAwaySquadId() {
-        return awaySquadId;
-    }
+    public Long getOpponentSquadId() { return opponentSquadId; }
+    public void setOpponentSquadId(Long opponentSquadId) { this.opponentSquadId = opponentSquadId; }
 }

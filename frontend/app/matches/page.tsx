@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { Match, MatchEvent } from "@/types/match";
+import { useAuth } from "@/context/AuthContext";
 
 export default function MatchesPage() {
-  const [homeSquadId, setHomeSquadId] = useState("");
-  const [awaySquadId, setAwaySquadId] = useState("");
+  const { token } = useAuth();
+  const [opponentSquadId, setOpponentSquadId] = useState("");
   const [match, setMatch] = useState<Match | null>(null);
   const [events, setEvents] = useState<MatchEvent[]>([]);
   const [loading, setLoading] = useState(false);
@@ -13,6 +14,10 @@ export default function MatchesPage() {
 
   async function handleSimulate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!token) {
+      setError("Log in to play a match");
+      return;
+    }
     setError(null);
     setLoading(true);
     setMatch(null);
@@ -21,11 +26,8 @@ export default function MatchesPage() {
     try {
       const matchResponse = await fetch("http://localhost:8080/api/matches", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          homeSquadId: Number(homeSquadId),
-          awaySquadId: Number(awaySquadId),
-        }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ opponentSquadId: Number(opponentSquadId) }),
       });
 
       if (!matchResponse.ok) {
@@ -61,34 +63,18 @@ export default function MatchesPage() {
   return (
     <div className="mx-auto max-w-2xl px-6 py-12">
       <h1 className="font-display text-3xl font-bold tracking-wide text-chalk">Simulate a Match</h1>
-      <p className="mt-1 font-mono text-sm text-chalk-dim">Enter two squad IDs to run a fixture.</p>
+      <p className="mt-1 font-mono text-sm text-chalk-dim">Your squad plays at home. Enter an opponent&apos;s squad ID to run a fixture.</p>
 
       <form onSubmit={handleSimulate} className="mt-8 flex items-end gap-4">
         <div className="flex flex-col gap-1">
-          <label htmlFor="homeSquadId" className="font-mono text-xs uppercase tracking-wider text-chalk-dim">
-            Home Squad
+          <label htmlFor="opponentSquadId" className="font-mono text-xs uppercase tracking-wider text-chalk-dim">
+            Opponent Squad
           </label>
           <input
-            id="homeSquadId"
+            id="opponentSquadId"
             type="number"
-            value={homeSquadId}
-            onChange={(e) => setHomeSquadId(e.target.value)}
-            required
-            className="w-24"
-          />
-        </div>
-
-        <span className="pb-2 font-mono text-chalk-dim">vs</span>
-
-        <div className="flex flex-col gap-1">
-          <label htmlFor="awaySquadId" className="font-mono text-xs uppercase tracking-wider text-chalk-dim">
-            Away Squad
-          </label>
-          <input
-            id="awaySquadId"
-            type="number"
-            value={awaySquadId}
-            onChange={(e) => setAwaySquadId(e.target.value)}
+            value={opponentSquadId}
+            onChange={(e) => setOpponentSquadId(e.target.value)}
             required
             className="w-24"
           />

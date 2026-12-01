@@ -1,14 +1,15 @@
 # Tiki-Techa
 
-A full-stack fantasy football + tactical simulation platform. Blends classic Fantasy Premier League-style squad building with manager-style gameplay — transfers, budgets, simulated matches, and (soon) an AI-assisted opponent.
+A full-stack fantasy football + tactical simulation platform. Blends classic Fantasy Premier League-style squad building with manager-style gameplay — transfers, budgets, simulated matches, a heuristic AI manager, and a live ML-driven valuation model.
 
-Built as a portfolio project and fun 
+Built as a portfolio project and fun game
 
 ## Tech Stack
 
 - **Backend:** Java 21, Spring Boot (Spring Web, Spring Data JPA, Spring Security)
 - **Database:** PostgreSQL 15
 - **Data Pipeline:** Python (psycopg2, requests) — ingests real Premier League data from the official Fantasy Premier League API
+- **ML Service:** Python (scikit-learn, pandas, FastAPI) — trains and serves a player-form regression model
 - **Frontend:** Next.js (App Router), TypeScript, React
 - **Auth:** JWT (stateless, via Spring Security)
 - **Containerization:** Docker Compose (PostgreSQL)
@@ -19,21 +20,22 @@ Built as a portfolio project and fun
 ┌─────────────┐        ┌──────────────────┐        ┌─────────────┐
 │   Next.js   │ <────> │   Spring Boot     │ <────> │ PostgreSQL  │
 │  (frontend) │  REST  │    (backend)      │  JPA   │             │
-└─────────────┘        └──────────────────┘        └─────────────┘
-                                 ^
-                                 │ UPSERT
-                        ┌──────────────────┐
-                        │  Python ingestion │
-                        │  (data-pipeline)  │
-                        └──────────────────┘
-                                 │
-                                 v
-                        Fantasy Premier League API
+└─────────────┘        └────────┬─────────┘        └─────────────┘
+                                 │  ^
+                          REST   │  │ UPSERT
+                                 v  │
+                        ┌──────────────────┐      ┌──────────────────┐
+                        │  Valuation service│      │  Python ingestion │
+                        │  (FastAPI + ML)   │      │  (data-pipeline)  │
+                        └──────────────────┘      └──────────────────┘
+                                                             │
+                                                             v
+                                                   Fantasy Premier League API
 ```
 
-The backend is the single source of truth and API gateway. The Python pipeline runs independently to seed/refresh player, team, and fixture data directly into PostgreSQL — it does not go through the backend.
+The backend is the single source of truth and API gateway. The Python ingestion pipeline runs independently to seed/refresh player, team, and fixture data directly into PostgreSQL. The Python valuation service is a separate, always-on microservice: the backend calls it live, over HTTP, every time a match is simulated, to get a form prediction for each starting player and update their market price accordingly.
 
-Within the backend, business logic follows a **Controller → Service → Repository** layering: controllers handle HTTP concerns only, services own validation and business rules (the transfer ledger, match simulation), and repositories handle persistence.
+Within the backend, business logic follows a **Controller → Service → Repository** layering: controllers handle HTTP concerns only, services own validation and business rules (the transfer ledger, match simulation), and repositories handle persistence. Outbound calls to the valuation service go through a dedicated `ValuationClient`, keeping the HTTP-client concern isolated from the simulation logic that uses it.
 
 On the frontend, a shared `AuthContext` (React Context) holds the JWT and exposes `login`/`logout` to every page; a `NavBar` component ties all routes together.
 
@@ -42,7 +44,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 **Auth & Users**
 - User registration and login with BCrypt password hashing
 - Stateless JWT-based authentication, validated on every request via a custom Spring Security filter
-- Global CORS + security configuration protecting all endpoints except public auth/player/match routes
+- Global CORS + security configuration protecting all endpoints except public auth, player, and match-event (read-only) routes
 - Sensitive fields (password hashes) excluded from all API responses via `@JsonIgnore`
 - Frontend: `/register` and `/login` pages, JWT stored client-side and attached automatically to authenticated requests
 
@@ -71,39 +73,64 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Attack/defense ratings derived from real ingested player statistics (goals, assists, clean sheets, goals conceded), split by position group
 - Expected goals modeled as a genuine **Poisson process** (goals sampled via Knuth's algorithm) rather than arbitrary randomness — the same statistical approach used in real football analytics models
 - Full match event timeline: goals placed at realistic minutes and attributed to real attacking players; independent per-player card probability (yellow/red)
-- Frontend: `/matches` — enter two squad IDs, simulate, and view the resulting scoreline and full event timeline sorted by minute
+- Playing a match requires login: your own squad always plays at home and you choose the opponent, so nobody can trigger matches (and the price movements they cause) for squads they don't own
+- Frontend: `/matches` — enter an opponent's squad ID, simulate, and view the resulting scoreline and full event timeline sorted by minute
+
+**AI Manager**
+- A dedicated, real 15-player squad (`ai_manager`), assembled through the same buy/lineup endpoints every user goes through — no special-cased data
+- Deterministic weakness-scouting: before kickoff, the AI compares the human opponent's own attack rating against their defense rating to find the weaker side
+- A tactical modifier is applied to the shared simulation engine — the AI presses forward against a weak defense, or sits back and controls the game against a weak attack — verified directly via decision logging (the scouted values and chosen tactic are consistent and reproducible for a given squad)
+- Fixed roster, adaptive tactics: the same AI squad plays differently depending on who it's facing, rather than every match being identical
+- `POST /api/matches/vs-ai` to play against it; `GET /api/matches/vs-ai/benchmark` runs N simulations back-to-back and returns a real win/draw/loss tally with win rate — a genuine, reusable benchmarking tool rather than a one-off manual count
+
+**Valuation Model**
+- A Linear Regression model trained on real per-gameweek player histories pulled from FPL's own historical API (`element-summary/{id}/`), predicting a player's **next-gameweek points** from their season-to-date form: per-gameweek averages of minutes, points, goals, assists and clean sheets
+- **Training and serving share one feature module** (`data-pipeline/features.py`). In training, features come from cumulative sums over each player's gameweek history; when serving, the backend sends the season totals from the database plus the number of gameweeks played, and the service builds the identical per-gameweek averages. This rules out train/serve skew (an earlier version trained on single-gameweek stats but was served season totals, so predictions were far out of range)
+- Honestly evaluated against a baseline (always predicting the training mean) on a **time-based split** — trained on earlier gameweeks, tested on later ones, so no future data leaks into training: model MAE 1.24 vs. baseline 1.79 points (~31% better)
+- Served live from a separate FastAPI microservice (`data-pipeline/valuation_service.py`), called by the Spring Boot backend once per simulated match with a single batched request for every starter. If the service is down the match is still played, just without price changes
+- Drives an in-game price mechanic: a starter's price rises 0.1 when predicted to score ≥ 4.0 points, falls 0.1 below 3.0, and holds in between, plus a 0.1 bump for actually scoring in that match — a deliberately more dynamic, more frequent pricing model than real FPL's
+- **Abuse-resistant market**: each player's net price movement is capped at ±0.3 per day and prices never fall below 3.5. Every movement is recorded in a `price_changes` table that serves as both the audit log and the source for the daily cap, and the player rows are locked during the update so concurrent matches can't both overshoot the cap
 
 **Frontend**
-- Functional coverage of every backend feature through Phase 5 (auth, player browsing/buying, squad management, lineup editing, match simulation), left intentionally unstyled
+- Functional coverage of every backend feature through Phase 5 (auth, player browsing/buying, squad management, lineup editing, match simulation)
+- A distinctive, restrained visual design (dark, "sports-data HUD" identity — Chakra Petch display type, IBM Plex Sans/Mono, a single teal accent colour) applied across every page and the shared nav bar
 - Shared navigation bar across all pages, with conditional Login/Register vs. Logout links based on auth state
-- Visual design pass deferred to a dedicated phase — see Roadmap
 
 ## Getting Started
 
-Services must be started in this order — later steps depend on earlier ones being up.
+This project now runs **three** backend-adjacent processes alongside the frontend: PostgreSQL, the Spring Boot API, and the Python valuation service. Start them in this order.
 
 **1. Start PostgreSQL**
 ```bash
 docker compose up -d
 ```
 
-**2. Start the backend**
+**2. Start the valuation service**
+```bash
+cd data-pipeline
+python -m venv venv
+source venv/Scripts/activate   # git bash on Windows
+pip install psycopg2-binary requests scikit-learn pandas joblib fastapi uvicorn
+python train_valuation_model.py   # trains and saves valuation_model.joblib (run once, or after refreshing player_gameweek_history.csv)
+uvicorn valuation_service:app --port 8000
+```
+Leave this running. The Spring Boot backend calls it on every match simulation (at `http://localhost:8000` by default; override with the `VALUATION_SERVICE_URL` environment variable).
+
+**3. Start the backend**
 ```bash
 cd backend
 ./gradlew bootRun
 ```
 Confirm it's running: `curl http://localhost:8080/api/health`
 
-**3. Seed the database**
+**4. Seed the database** (in a separate terminal, same venv)
 ```bash
 cd data-pipeline
-python -m venv venv
-source venv/Scripts/activate   # git bash on Windows
-pip install psycopg2-binary requests
+source venv/Scripts/activate
 python ingest.py
 ```
 
-**4. Start the frontend**
+**5. Start the frontend**
 ```bash
 cd frontend
 npm install
@@ -125,8 +152,10 @@ Visit `http://localhost:3000/players`.
 | POST   | `/api/transfers/buy`          | Yes            | Buy a player into the authenticated user's squad|
 | POST   | `/api/transfers/sell`         | Yes            | Sell a player from the authenticated user's squad, refunded at current market price |
 | GET    | `/api/transfers`              | No*            | List transactions, optionally filtered by `userId`, `type`, `minAmount`, `maxAmount` |
-| POST   | `/api/matches`                | No*            | Simulate a match between two squads and return the result |
+| POST   | `/api/matches`                | Yes            | Simulate the authenticated user's squad (home) vs. `opponentSquadId` and return the result (triggers capped valuation updates for every starting player) |
 | GET    | `/api/matches/{id}/events`    | No*            | Get the event timeline for a simulated match, ordered by minute |
+| POST   | `/api/matches/vs-ai`          | Yes            | Simulate the authenticated user's squad against the AI manager |
+| GET    | `/api/matches/vs-ai/benchmark`| Yes            | Run `runs` (default 50, max 500) simulations of the authenticated user's squad vs. the AI manager and return a win/draw/loss tally (no price changes) |
 
 \* Public for now during development; access level to be finalized during later testing.
 
@@ -137,17 +166,20 @@ Visit `http://localhost:3000/players`.
 - [x] **Phase 3** — Core data ingestion & read-only player view
 - [x] **Phase 4** — Squad builder & financial ledger (BigDecimal precision, transactional locking, positional validation)
 - [x] **Phase 5** — Match simulation engine v1 (Poisson-based scoring, event timeline)
-- [x] **Frontend for Phases 1–5** — functional (unstyled) coverage of auth, players, squad, and matches
-- [ ] **Phase 6** — AI valuation model & heuristic AI manager
-- [ ] **Phase 7** — Web usability & UI polish pass
+- [x] **Frontend for Phases 1–5** — functional coverage of auth, players, squad, and matches
+- [x] **Phase 6** — AI valuation model (trained, evaluated, served live) & heuristic AI manager (scouting, tactics, benchmarked win rate)
+- [ ] **Phase 7** — Further web usability polish
 
 ## Future Improvements
 
 - **Refresh-token auth**: short-lived in-memory access token + long-lived httpOnly-cookie refresh token, rather than the current single long-lived JWT — considered and consciously deferred in favor of shipping features first.
-- **Match opponents**: currently requires manually entering both squad IDs; planned options are challenging a friend directly or being matched against a randomly generated opponent squad.
+- **Match opponents**: currently requires manually entering both squad IDs for user-vs-user matches; planned options are challenging a friend directly or being matched against a randomly generated opponent squad.
+- **AI manager difficulty tiers**: currently one fixed AI squad; multiple squads of varying strength would let the tactical modifier's win rate be tuned per tier rather than as a single fixed value.
+- **Lineup-change endpoint for the buy flow**: `isStarting` can currently only be set correctly at purchase time or via the full lineup PATCH; a dedicated single-player toggle would be a smaller, more ergonomic addition.
 
 ## Notes
 
 - Money is always handled as `BigDecimal` (Java) / `Decimal` (Python) — never floating point — to avoid rounding errors in the transfer market and ledger.
 - Transfer market concurrency (e.g. two users buying the last available player simultaneously) is handled via transactional locking at the database level — see Phase 4.
 - Service methods that require the pessimistic lock or perform multiple related writes are annotated `@Transactional` at the service layer; controllers stay free of transaction management to avoid nested-transaction pitfalls (e.g. `UnexpectedRollbackException` when an inner exception marks a shared transaction rollback-only).
+- The valuation model's target (next-gameweek points, not raw price change) was a deliberate choice: real FPL price changes are rare and mostly zero, so a model predicting them directly matched a do-nothing baseline almost exactly. Predicting points instead gave a target with genuine week-to-week variance, and a model that measurably outperforms a baseline.

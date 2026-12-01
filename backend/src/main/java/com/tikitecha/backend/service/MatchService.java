@@ -1,19 +1,37 @@
 package com.tikitecha.backend.service;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
-import java.util.HashMap; import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClientException;
 
+import com.tikitecha.backend.client.ValuationClient;
 import com.tikitecha.backend.model.Match;
 import com.tikitecha.backend.model.MatchEvent;
 import com.tikitecha.backend.model.MatchEventType;
+import com.tikitecha.backend.model.Player;
+import com.tikitecha.backend.model.PriceChange;
 import com.tikitecha.backend.model.Squad;
 import com.tikitecha.backend.model.SquadPlayer;
+import com.tikitecha.backend.repository.FixtureRepository;
 import com.tikitecha.backend.repository.MatchEventRepository;
 import com.tikitecha.backend.repository.MatchRepository;
+import com.tikitecha.backend.repository.PlayerRepository;
+import com.tikitecha.backend.repository.PriceChangeRepository;
 import com.tikitecha.backend.repository.SquadPlayerRepository;
 import com.tikitecha.backend.repository.SquadRepository;
 
@@ -28,6 +46,25 @@ public class MatchService {
     private static final Random random = new Random();
     private final SquadRepository squadRepository;
     private record SimulatedScore(int homeGoals, int awayGoals) {}
+    private final PlayerRepository playerRepository;
+    private final ValuationClient valuationClient;
+    private final FixtureRepository fixtureRepository;
+    private final PriceChangeRepository priceChangeRepository;
+
+    private static final Logger log = LoggerFactory.getLogger(MatchService.class);
+
+    // price mechanic: predictions at or above RISE_THRESHOLD push the price up, below FALL_THRESHOLD
+    // push it down, anything in between holds. Thresholds sit either side of a regular starter's
+    // typical prediction (~3.4 points per gameweek), so most established starters hold their value.
+    private static final double RISE_THRESHOLD = 4.0;
+    private static final double FALL_THRESHOLD = 3.0;
+    private static final BigDecimal PRICE_STEP = new BigDecimal("0.1");
+    private static final BigDecimal GOAL_BONUS = new BigDecimal("0.1");
+    // a player's net price movement per calendar day is capped, so repeatedly simulating matches
+    // can't pump (or crash) a price without limit
+    private static final BigDecimal DAILY_PRICE_CAP = new BigDecimal("0.3");
+    private static final BigDecimal MIN_PRICE = new BigDecimal("3.5");
+
 
     private static final double TACTIC_MODIFIER = 1.15; // placeholder value, can be adjusted based on tactics in the future
 
@@ -35,18 +72,30 @@ public class MatchService {
             SquadPlayerRepository squadPlayerRepository,
             MatchRepository matchRepository,
             MatchEventRepository matchEventRepository,
-            SquadRepository squadRepository
+            SquadRepository squadRepository,
+            PlayerRepository playerRepository,
+            ValuationClient valuationClient,
+            FixtureRepository fixtureRepository,
+            PriceChangeRepository priceChangeRepository
     ) {
         this.squadPlayerRepository = squadPlayerRepository;
         this.matchRepository = matchRepository;
         this.matchEventRepository = matchEventRepository;
         this.squadRepository = squadRepository;
+        this.playerRepository = playerRepository;
+        this.valuationClient = valuationClient;
+        this.fixtureRepository = fixtureRepository;
+        this.priceChangeRepository = priceChangeRepository;
     }
 
+    // @Transactional must sit on the public entry points: Spring's proxy never sees calls to
+    // private methods, so an annotation on runSimulation would silently do nothing
+    @Transactional
     public Match simulateMatch(Long homeSquadId, Long awaySquadId) {
     return runSimulation(homeSquadId, awaySquadId, 1.0, 1.0);
 }
 
+@Transactional
 public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
     List<SquadPlayer> userStarters = squadPlayerRepository.findBySquadId(userSquadId).stream()
             .filter(SquadPlayer::isStarting)
@@ -68,7 +117,6 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
     return runSimulation(aiSquadId, userSquadId, aiAttackModifier, aiDefenseModifier);
 }
 
-    @Transactional
     private Match runSimulation(Long homeSquadId, Long awaySquadId, double homeAttackModifier, double homeDefenseModifier) {
         Squad homeSquad = squadRepository.findById(homeSquadId)
                 .orElseThrow(() -> new IllegalArgumentException("Home squad not found"));
@@ -82,6 +130,10 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
 
         SimulatedScore score = computeScore(homeSquadId, awaySquadId, homeAttackModifier, homeDefenseModifier);
 
+        // call the valuation service before writing anything, so its latency never holds row locks
+        // and an outage can't leave a half-applied set of price changes behind
+        Map<Integer, Double> predictions = fetchPredictions(homeStarters, awayStarters);
+
         Match match = new Match();
         match.setHomeSquad(homeSquad);
         match.setAwaySquad(awaySquad);
@@ -91,6 +143,15 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
         matchRepository.save(match);
 
         generateMatchEvents(match, score.homeGoals(), score.awayGoals(), homeStarters, awayStarters);
+
+        List<Integer> scorerPlayerIds = matchEventRepository.findByMatchIdOrderByMinuteAsc(match.getId()).stream()
+        .filter(event -> event.getEventType() == MatchEventType.GOAL)
+        .map(event -> event.getPlayer().getId())
+        .toList();
+
+        if (predictions != null) {
+            updatePlayerValuations(match, predictions, scorerPlayerIds);
+        }
 
         return match;
     }
@@ -249,5 +310,83 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
                 matchEventRepository.save(event);
             }
         }
+    }
+
+    /**
+     * Returns predicted next-gameweek points for every starter in the match, or null if prices
+     * should not move this match (no real gameweeks played yet, or the valuation service is down).
+     * The match itself is still played either way.
+     */
+    private Map<Integer, Double> fetchPredictions(List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
+        long gameweeksPlayed = fixtureRepository.countGameweeksStartedBefore(OffsetDateTime.now());
+        if (gameweeksPlayed == 0) {
+            log.info("No real-world gameweeks played yet; skipping price updates");
+            return null;
+        }
+
+        // the same real player can start for both squads, so dedupe by id
+        Map<Integer, Player> players = Stream.concat(homeStarters.stream(), awayStarters.stream())
+                .map(SquadPlayer::getPlayer)
+                .collect(Collectors.toMap(Player::getId, p -> p, (a, b) -> a));
+
+        try {
+            return valuationClient.predictNextPoints(players.values(), gameweeksPlayed);
+        } catch (RestClientException e) {
+            log.warn("Valuation service unavailable; match will be played without price updates", e);
+            return null;
+        }
+    }
+
+    private void updatePlayerValuations(Match match, Map<Integer, Double> predictions, List<Integer> scorerPlayerIds) {
+        Set<Integer> scorers = new LinkedHashSet<>(scorerPlayerIds);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
+
+        // lock the rows so concurrent matches can't both read the same daily total and overshoot the cap
+        for (Player player : playerRepository.findAllByIdForUpdate(predictions.keySet())) {
+            Double predicted = predictions.get(player.getId());
+            if (predicted == null) {
+                continue;
+            }
+            BigDecimal desired = desiredPriceChange(predicted, scorers.contains(player.getId()));
+            BigDecimal movedToday = priceChangeRepository.sumDeltaSince(player.getId(), startOfDay);
+            BigDecimal delta = capPriceChange(desired, movedToday, player.getNowCost());
+
+            if (delta.signum() == 0) {
+                continue;
+            }
+            player.setNowCost(player.getNowCost().add(delta));
+            playerRepository.save(player);
+            priceChangeRepository.save(new PriceChange(player, match, delta, now));
+        }
+    }
+
+    static BigDecimal desiredPriceChange(double predictedNextPoints, boolean scored) {
+        BigDecimal change = BigDecimal.ZERO;
+        if (predictedNextPoints >= RISE_THRESHOLD) {
+            change = change.add(PRICE_STEP);
+        } else if (predictedNextPoints < FALL_THRESHOLD) {
+            change = change.subtract(PRICE_STEP);
+        }
+        if (scored) {
+            change = change.add(GOAL_BONUS);
+        }
+        return change;
+    }
+
+    /**
+     * Clamps a desired price change so the player's net movement today stays within
+     * +/- DAILY_PRICE_CAP and the price never drops below MIN_PRICE.
+     */
+    static BigDecimal capPriceChange(BigDecimal desired, BigDecimal movedToday, BigDecimal currentPrice) {
+        BigDecimal maxUp = DAILY_PRICE_CAP.subtract(movedToday).max(BigDecimal.ZERO);
+        BigDecimal maxDown = DAILY_PRICE_CAP.add(movedToday).max(BigDecimal.ZERO).negate();
+        BigDecimal delta = desired.min(maxUp).max(maxDown);
+
+        if (delta.signum() < 0) {
+            // never below the floor; a price already at/below it can't fall further
+            delta = delta.max(MIN_PRICE.subtract(currentPrice).min(BigDecimal.ZERO));
+        }
+        return delta;
     }
 }
