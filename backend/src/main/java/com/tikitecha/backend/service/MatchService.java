@@ -42,7 +42,11 @@ public class MatchService {
     private final MatchRepository matchRepository;
     private final MatchEventRepository matchEventRepository;
     private static final double BASE_RATE = 1.3;
-    private static final double MIN_RATING = 0.1;
+    // added to both sides of the attack/defense ratio so a zero or negative rating can't explode it
+    private static final double RATING_SMOOTHING = 1.0;
+    // per-side expected goals bounds: no side is hopeless, and no mismatch produces a 40-0
+    static final double MIN_EXPECTED_GOALS = 0.2;
+    static final double MAX_EXPECTED_GOALS = 4.0;
     private static final Random random = new Random();
     private final SquadRepository squadRepository;
     private record SimulatedScore(int homeGoals, int awayGoals) {}
@@ -240,10 +244,18 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
         return avgCleanSheets - (avgGoalsConceded * 0.1); //0.1 just a guess value, just to keep clean sheets more weighted but may change
     }
 
-    private double calculateExpectedGoals(double attackRating, double opponentDefenseRating) {
-        double safeDefense = Math.max(opponentDefenseRating, MIN_RATING);
-        return BASE_RATE * (attackRating / safeDefense);
-        }
+    /**
+     * Expected goals for one side. The attack/defense ratio is smoothed so a zero or negative defense
+     * rating (few clean sheets, many goals conceded) can't blow it up, and two evenly matched sides,
+     * including two all-zero ones at the start of a season, both get about BASE_RATE. The result is
+     * clamped so even a huge mismatch yields a believable football scoreline.
+     */
+    static double calculateExpectedGoals(double attackRating, double opponentDefenseRating) {
+        double attack = Math.max(attackRating, 0.0);
+        double defense = Math.max(opponentDefenseRating, 0.0);
+        double ratio = (attack + RATING_SMOOTHING) / (defense + RATING_SMOOTHING);
+        return Math.clamp(BASE_RATE * ratio, MIN_EXPECTED_GOALS, MAX_EXPECTED_GOALS);
+    }
 
         private int samplePoissonGoals(double lambda) {
         double threshold = Math.exp(-lambda);
