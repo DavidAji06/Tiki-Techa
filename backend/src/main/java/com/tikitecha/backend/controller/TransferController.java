@@ -79,7 +79,7 @@ public class TransferController {
                 .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
 
         try {
-            transferService.buyPlayer(user.getId(), request.getPlayerId(), request.isStarting());
+            transferService.buyPlayer(user.getId(), request.getPlayerId());
             return ResponseEntity.ok("Player purchased successfully");
         } catch (IllegalStateException | IllegalArgumentException e) {
             return ResponseEntity.status(400).body(e.getMessage());

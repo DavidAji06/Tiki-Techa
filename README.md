@@ -66,7 +66,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Full validation chain on every purchase: duplicate squad/player checks, budget sufficiency, positional squad limits (max 2 GK / 5 DEF / 5 MID / 3 FWD), and a max-3-players-per-real-world-team rule
 - Selling refunds at **current market price** rather than original purchase price — a deliberate design choice letting users make real trading decisions, distinct from real FPL's rules
 - Full transaction audit log (`GET /api/transfers`, filterable by user/type/price range)
-- Lineup management: submit a full starting XI in one request, validated as a whole (exact position-count bounds, all players confirmed to belong to the squad) before being applied atomically
+- Lineup management: submit a full starting XI in one request, validated as a whole (exact position-count bounds, all players confirmed to belong to the squad) before being applied atomically. Purchases always join the bench, and both squads' XIs are re-validated before every match, so buying or selling can never sneak an illegal lineup onto the pitch
 - Frontend: `/squad` — view budget and roster, sell players, and set the starting XI via checkboxes with a live selection counter (client-side count check plus full backend validation)
 
 **Match Simulation Engine**
@@ -182,7 +182,7 @@ Visit `http://localhost:3000/players`.
 - **Refresh-token auth**: short-lived in-memory access token + long-lived httpOnly-cookie refresh token, rather than the current single long-lived JWT — considered and consciously deferred in favor of shipping features first.
 - **Match opponents**: currently requires manually entering both squad IDs for user-vs-user matches; planned options are challenging a friend directly or being matched against a randomly generated opponent squad.
 - **AI manager difficulty tiers**: currently one fixed AI squad; multiple squads of varying strength would let the tactical modifier's win rate be tuned per tier rather than as a single fixed value.
-- **Lineup-change endpoint for the buy flow**: `isStarting` can currently only be set correctly at purchase time or via the full lineup PATCH; a dedicated single-player toggle would be a smaller, more ergonomic addition.
+- **Single-player lineup toggle**: new signings always join the bench and the XI can only be changed through the full lineup PATCH; a dedicated single-player swap would be a smaller, more ergonomic addition.
 
 ## Notes
 

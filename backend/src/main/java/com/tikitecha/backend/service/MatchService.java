@@ -92,43 +92,56 @@ public class MatchService {
     // private methods, so an annotation on runSimulation would silently do nothing
     @Transactional
     public Match simulateMatch(Long homeSquadId, Long awaySquadId) {
-    return runSimulation(homeSquadId, awaySquadId, 1.0, 1.0);
+    return runSimulation(homeSquadId, "Your squad", awaySquadId, "The opponent's squad", 1.0, 1.0);
 }
 
 @Transactional
 public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
-    List<SquadPlayer> userStarters = squadPlayerRepository.findBySquadId(userSquadId).stream()
-            .filter(SquadPlayer::isStarting)
-            .toList();
-
-    double userAttack = calculateAttackRating(userStarters);
-    double userDefense = calculateDefenseRating(userStarters);
-
-    // the AI scouts the user's weaker side and adjusts its own tactic accordingly
-    double aiAttackModifier = 1.0;
-    double aiDefenseModifier = 1.0;
-
-    if (userDefense < userAttack) {
-        aiAttackModifier = TACTIC_MODIFIER; // exploit the weaker defense
-    } else {
-        aiDefenseModifier = TACTIC_MODIFIER; // opponent's attack is weaker — sit back
-    }
-
-    return runSimulation(aiSquadId, userSquadId, aiAttackModifier, aiDefenseModifier);
+    List<SquadPlayer> userStarters = loadValidStarters(userSquadId, "Your squad");
+    AiTactic tactic = scoutOpponent(userStarters);
+    return runSimulation(aiSquadId, "The AI manager's squad", userSquadId, "Your squad",
+            tactic.attackModifier(), tactic.defenseModifier());
 }
 
-    private Match runSimulation(Long homeSquadId, Long awaySquadId, double homeAttackModifier, double homeDefenseModifier) {
+    private record AiTactic(double attackModifier, double defenseModifier) {}
+
+    /** The AI scouts the user's weaker side and adjusts its own tactic accordingly. */
+    private AiTactic scoutOpponent(List<SquadPlayer> userStarters) {
+        double userAttack = calculateAttackRating(userStarters);
+        double userDefense = calculateDefenseRating(userStarters);
+        if (userDefense < userAttack) {
+            return new AiTactic(TACTIC_MODIFIER, 1.0); // exploit the weaker defense
+        }
+        return new AiTactic(1.0, TACTIC_MODIFIER); // opponent's attack is weaker — sit back
+    }
+
+    /**
+     * Loads a squad's starting XI and checks it is still a legal lineup: buying and selling players
+     * can change who is starting after the lineup was last validated.
+     */
+    private List<SquadPlayer> loadValidStarters(Long squadId, String whose) {
+        List<SquadPlayer> starters = squadPlayerRepository.findBySquadId(squadId).stream()
+                .filter(SquadPlayer::isStarting)
+                .toList();
+        try {
+            LineupRules.validateStartingXI(starters);
+        } catch (IllegalStateException e) {
+            throw new IllegalStateException(whose + " doesn't have a valid starting XI: " + e.getMessage(), e);
+        }
+        return starters;
+    }
+
+    private Match runSimulation(Long homeSquadId, String homeLabel, Long awaySquadId, String awayLabel,
+                               double homeAttackModifier, double homeDefenseModifier) {
         Squad homeSquad = squadRepository.findById(homeSquadId)
-                .orElseThrow(() -> new IllegalArgumentException("Home squad not found"));
+                .orElseThrow(() -> new IllegalArgumentException(homeLabel + " was not found"));
         Squad awaySquad = squadRepository.findById(awaySquadId)
-                .orElseThrow(() -> new IllegalArgumentException("Away squad not found"));
+                .orElseThrow(() -> new IllegalArgumentException(awayLabel + " was not found"));
 
-        List<SquadPlayer> homeStarters = squadPlayerRepository.findBySquadId(homeSquadId).stream()
-                .filter(SquadPlayer::isStarting).toList();
-        List<SquadPlayer> awayStarters = squadPlayerRepository.findBySquadId(awaySquadId).stream()
-                .filter(SquadPlayer::isStarting).toList();
+        List<SquadPlayer> homeStarters = loadValidStarters(homeSquadId, homeLabel);
+        List<SquadPlayer> awayStarters = loadValidStarters(awaySquadId, awayLabel);
 
-        SimulatedScore score = computeScore(homeSquadId, awaySquadId, homeAttackModifier, homeDefenseModifier);
+        SimulatedScore score = computeScore(homeStarters, awayStarters, homeAttackModifier, homeDefenseModifier);
 
         // call the valuation service before writing anything, so its latency never holds row locks
         // and an outage can't leave a half-applied set of price changes behind
@@ -157,27 +170,16 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
     }
 
     public Map<String, Object> benchmarkVsAi(Long userSquadId, Long aiSquadId, int runs) {
-        List<SquadPlayer> userStarters = squadPlayerRepository.findBySquadId(userSquadId).stream()
-                .filter(SquadPlayer::isStarting)
-                .toList();
-
-        double userAttack = calculateAttackRating(userStarters);
-        double userDefense = calculateDefenseRating(userStarters);
-
-        double aiAttackModifier = 1.0;
-        double aiDefenseModifier = 1.0;
-        if (userDefense < userAttack) {
-            aiAttackModifier = TACTIC_MODIFIER;
-        } else {
-            aiDefenseModifier = TACTIC_MODIFIER;
-        }
+        List<SquadPlayer> userStarters = loadValidStarters(userSquadId, "Your squad");
+        List<SquadPlayer> aiStarters = loadValidStarters(aiSquadId, "The AI manager's squad");
+        AiTactic tactic = scoutOpponent(userStarters);
 
         int aiWins = 0;
         int draws = 0;
         int userWins = 0;
 
         for (int i = 0; i < runs; i++) {
-            SimulatedScore score = computeScore(aiSquadId, userSquadId, aiAttackModifier, aiDefenseModifier);
+            SimulatedScore score = computeScore(aiStarters, userStarters, tactic.attackModifier(), tactic.defenseModifier());
             if (score.homeGoals() > score.awayGoals()) {
                 aiWins++;
             } else if (score.homeGoals() < score.awayGoals()) {
@@ -198,14 +200,8 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
 
     
 
-    private SimulatedScore computeScore(Long homeSquadId, Long awaySquadId, double homeAttackModifier, double homeDefenseModifier) {
-        List<SquadPlayer> homeStarters = squadPlayerRepository.findBySquadId(homeSquadId).stream()
-                .filter(SquadPlayer::isStarting)
-                .toList();
-        List<SquadPlayer> awayStarters = squadPlayerRepository.findBySquadId(awaySquadId).stream()
-                .filter(SquadPlayer::isStarting)
-                .toList();
-
+    private SimulatedScore computeScore(List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters,
+                                        double homeAttackModifier, double homeDefenseModifier) {
         double homeAttack = calculateAttackRating(homeStarters) * homeAttackModifier;
         double homeDefense = calculateDefenseRating(homeStarters) * homeDefenseModifier;
         double awayAttack = calculateAttackRating(awayStarters);

@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
 
 @Service
@@ -29,7 +30,7 @@ public class TransferService {
     }
 
     @Transactional
-    public void buyPlayer(Long userId, Integer playerId, boolean isStarting) {
+    public void buyPlayer(Long userId, Integer playerId) {
 
         // find the user's squad — acquires the pessimistic lock
         Squad squad = squadRepository.findByUserId(userId);
@@ -90,7 +91,9 @@ public class TransferService {
         squadPlayer.setSquad(squad);
         squadPlayer.setPlayer(player);
         squadPlayer.setPurchasePrice(price);
-        squadPlayer.setStarting(isStarting);
+        // new signings always join the bench: the starting XI is only ever changed through setLineup,
+        // which validates it as a whole
+        squadPlayer.setStarting(false);
         squadPlayerRepository.save(squadPlayer);
 
         Transaction transaction = new Transaction();
@@ -142,8 +145,11 @@ public class TransferService {
             throw new IllegalStateException("No squad found for this user");
         }
 
-        if (startingPlayerIds.size() != 11) {
-            throw new IllegalStateException("Starting XI must contain exactly 11 players");
+        if (startingPlayerIds == null || startingPlayerIds.contains(null)) {
+            throw new IllegalArgumentException("startingPlayerIds must be a list of player ids");
+        }
+        if (new HashSet<>(startingPlayerIds).size() != startingPlayerIds.size()) {
+            throw new IllegalArgumentException("Starting XI contains the same player more than once");
         }
 
         List<SquadPlayer> allSquadPlayers = squadPlayerRepository.findBySquadId(squad.getId());
@@ -157,23 +163,7 @@ public class TransferService {
             throw new IllegalArgumentException("One or more selected players are not in this squad");
         }
 
-        long gkCount = startingPlayers.stream().filter(sp -> sp.getPlayer().getPositionId() == 1).count();
-        long defCount = startingPlayers.stream().filter(sp -> sp.getPlayer().getPositionId() == 2).count();
-        long midCount = startingPlayers.stream().filter(sp -> sp.getPlayer().getPositionId() == 3).count();
-        long fwdCount = startingPlayers.stream().filter(sp -> sp.getPlayer().getPositionId() == 4).count();
-
-        if (gkCount != 1) {
-            throw new IllegalStateException("Starting XI must contain exactly 1 goalkeeper");
-        }
-        if (defCount < 3 || defCount > 5) {
-            throw new IllegalStateException("Starting XI must contain between 3 and 5 defenders");
-        }
-        if (midCount < 2 || midCount > 5) {
-            throw new IllegalStateException("Starting XI must contain between 2 and 5 midfielders");
-        }
-        if (fwdCount < 1 || fwdCount > 3) {
-            throw new IllegalStateException("Starting XI must contain between 1 and 3 forwards");
-        }
+        LineupRules.validateStartingXI(startingPlayers);
 
         // apply: starting for the chosen 11, bench for everyone else
         for (SquadPlayer sp : allSquadPlayers) {

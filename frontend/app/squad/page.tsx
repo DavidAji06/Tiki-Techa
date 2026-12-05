@@ -1,12 +1,32 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { SquadResponse } from "@/types/squad";
 import { getPositionLabel } from "@/lib/positions";
 
+interface SquadLoadResult {
+  data: SquadResponse | null;
+  notFound: boolean;
+  error: string | null;
+}
+
+async function loadSquad(authToken: string): Promise<SquadLoadResult> {
+  try {
+    const response = await fetch("http://localhost:8080/api/squads/me", {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (response.status === 404) return { data: null, notFound: true, error: null };
+    if (!response.ok) return { data: null, notFound: false, error: "Failed to load squad" };
+    return { data: (await response.json()) as SquadResponse, notFound: false, error: null };
+  } catch (err) {
+    return { data: null, notFound: false, error: err instanceof Error ? err.message : "Unknown error occurred" };
+  }
+}
+
 export default function SquadPage() {
-  const { token } = useAuth();
+  const { token, ready } = useAuth();
 
   const [squadData, setSquadData] = useState<SquadResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -18,42 +38,34 @@ export default function SquadPage() {
   const [lineupStatus, setLineupStatus] = useState<string | null>(null);
   const [savingLineup, setSavingLineup] = useState(false);
 
-  const fetchSquad = useCallback(async () => {
-    if (!token) return;
-
-    try {
-      const response = await fetch("http://localhost:8080/api/squads/me", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (response.status === 404) {
-        setNotFound(true);
-        return;
-      }
-
-      if (!response.ok) {
-        throw new Error("Failed to load squad");
-      }
-
-      const data: SquadResponse = await response.json();
-      setSquadData(data);
-      setNotFound(false);
-
-      const currentStarters = new Set(
-        data.players.filter((p) => p.starting).map((p) => p.player.id)
+  const applySquad = useCallback((result: SquadLoadResult) => {
+    setNotFound(result.notFound);
+    setError(result.error);
+    if (result.data) {
+      setSquadData(result.data);
+      setSelectedIds(
+        new Set(result.data.players.filter((p) => p.starting).map((p) => p.player.id))
       );
-      setSelectedIds(currentStarters);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error occurred");
-    } finally {
-      setLoading(false);
     }
-  }, [token]);
+    setLoading(false);
+  }, []);
+
+  const fetchSquad = useCallback(
+    async (authToken: string) => applySquad(await loadSquad(authToken)),
+    [applySquad]
+  );
 
   useEffect(() => {
-    if (token === null) return;
-    fetchSquad();
-  }, [token, fetchSquad]);
+    if (!token) return;
+    let cancelled = false;
+    // state is only set once the request settles, and not at all if the token changed meanwhile
+    loadSquad(token).then((result) => {
+      if (!cancelled) applySquad(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, applySquad]);
 
   async function handleCreateSquad() {
     if (!token) return;
@@ -64,7 +76,7 @@ export default function SquadPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!response.ok) throw new Error("Failed to create squad");
-      await fetchSquad();
+      await fetchSquad(token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error occurred");
     } finally {
@@ -87,7 +99,7 @@ export default function SquadPage() {
         return;
       }
       setSellStatus((prev) => ({ ...prev, [playerId]: "Sold" }));
-      await fetchSquad();
+      await fetchSquad(token);
     } catch {
       setSellStatus((prev) => ({ ...prev, [playerId]: "Something went wrong" }));
     }
@@ -125,7 +137,7 @@ export default function SquadPage() {
       }
 
       setLineupStatus("Lineup saved");
-      await fetchSquad();
+      await fetchSquad(token);
     } catch {
       setLineupStatus("Something went wrong");
     } finally {
@@ -133,6 +145,16 @@ export default function SquadPage() {
     }
   }
 
+  if (ready && !token) {
+    return (
+      <div className="mx-auto max-w-5xl px-6 py-16">
+        <h1 className="font-display text-3xl font-bold tracking-wide text-chalk">My Squad</h1>
+        <p className="mt-3 font-mono text-sm text-chalk-dim">
+          <Link href="/login" className="text-pulse underline">Log in</Link> to view and manage your squad.
+        </p>
+      </div>
+    );
+  }
   if (loading) return <p className="px-6 py-16 font-mono text-chalk-dim">Loading squad...</p>;
   if (error) return <p className="px-6 py-16 font-mono text-card-red">Error: {error}</p>;
 

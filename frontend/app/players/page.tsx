@@ -49,7 +49,7 @@ export default function PlayersPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ playerId, isStarting: false }),
+        body: JSON.stringify({ playerId }),
       });
 
       const message = await response.text();
