@@ -8,7 +8,7 @@ import { useAuth } from "@/context/AuthContext";
 const PLAYERS_PER_PAGE = 20;
 
 export default function PlayersPage() {
-  const { token } = useAuth();
+  const { token, authFetch } = useAuth();
   const [players, setPlayers] = useState<Player[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,14 +43,12 @@ export default function PlayersPage() {
     setBuyStatus((prev) => ({ ...prev, [playerId]: "Buying..." }));
 
     try {
-      const response = await fetch("http://localhost:8080/api/transfers/buy", {
+      const response = await authFetch("http://localhost:8080/api/transfers/buy", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ playerId }),
       });
+      if (response.status === 401) return;
 
       const message = await response.text();
 

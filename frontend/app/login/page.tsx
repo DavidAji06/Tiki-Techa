@@ -10,7 +10,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const { login } = useAuth();
+  const { login, sessionExpired } = useAuth();
   const router = useRouter();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -43,6 +43,9 @@ export default function LoginPage() {
     <div className="mx-auto max-w-sm px-6 py-16">
       <h1 className="font-display text-3xl font-bold tracking-wide text-chalk">Login</h1>
       <p className="mt-2 font-mono text-sm text-chalk-dim">Access your squad and transfer market.</p>
+      {sessionExpired && (
+        <p className="mt-4 font-mono text-sm text-card-red">Your session has expired. Please log in again.</p>
+      )}
 
       <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-4">
         <div className="flex flex-col gap-1">

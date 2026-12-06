@@ -46,6 +46,8 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Stateless JWT-based authentication, validated on every request via a custom Spring Security filter
 - Global CORS + security configuration protecting all endpoints except public auth, player, and match-event (read-only) routes
 - Sensitive fields (password hashes) excluded from all API responses via `@JsonIgnore`
+- Registration input validated (username 3–30 of letters, digits, `_ . -`; password 8 characters to BCrypt's 72-byte limit); duplicate usernames, and duplicate squads for one user, are rejected by database unique constraints, so even simultaneous requests get a clean 409
+- Missing, invalid or expired tokens get a 401; the frontend then logs the user out and returns them to the login page with a "session expired" message
 - Frontend: `/register` and `/login` pages, JWT stored client-side and attached automatically to authenticated requests
 
 **Data Pipeline**

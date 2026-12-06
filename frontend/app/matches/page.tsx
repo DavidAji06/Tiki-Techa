@@ -5,7 +5,7 @@ import { Match, MatchEvent } from "@/types/match";
 import { useAuth } from "@/context/AuthContext";
 
 export default function MatchesPage() {
-  const { token } = useAuth();
+  const { token, authFetch } = useAuth();
   const [opponentSquadId, setOpponentSquadId] = useState("");
   const [match, setMatch] = useState<Match | null>(null);
   const [events, setEvents] = useState<MatchEvent[]>([]);
@@ -24,11 +24,12 @@ export default function MatchesPage() {
     setEvents([]);
 
     try {
-      const matchResponse = await fetch("http://localhost:8080/api/matches", {
+      const matchResponse = await authFetch("http://localhost:8080/api/matches", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ opponentSquadId: Number(opponentSquadId) }),
       });
+      if (matchResponse.status === 401) return;
 
       if (!matchResponse.ok) {
         const message = await matchResponse.text();

@@ -4,10 +4,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,7 +40,6 @@ public class SquadController {
         this.transferService = transferService;
     }
 
-    @Transactional
     @PostMapping
     public ResponseEntity<?> createSquad() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -49,14 +48,18 @@ public class SquadController {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
 
-        Squad existing = squadRepository.findByUserId(user.getId());
-        if (existing != null) {
+        if (squadRepository.findSquadByUserId(user.getId()).isPresent()) {
             return ResponseEntity.status(409).body("Squad already exists for this user");
         }
 
         Squad squad = new Squad();
         squad.setUser(user);
-        squadRepository.save(squad);
+        try {
+            squadRepository.save(squad);
+        } catch (DataIntegrityViolationException e) {
+            // a concurrent request created this user's squad between the check above and the insert
+            return ResponseEntity.status(409).body("Squad already exists for this user");
+        }
 
         return ResponseEntity.status(201).body(squad);
     }

@@ -12,8 +12,9 @@ public class Squad {
     private Long id;
     private BigDecimal budgetRemaining = new BigDecimal("100.00");
 
-    @ManyToOne
-    @JoinColumn(name = "user_id", nullable = false)
+    // one squad per user, enforced by the database: concurrent create requests can't both succeed
+    @OneToOne
+    @JoinColumn(name = "user_id", nullable = false, unique = true)
     private User user;
 
     @Column(nullable = false)

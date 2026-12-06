@@ -12,11 +12,12 @@ interface SquadLoadResult {
   error: string | null;
 }
 
-async function loadSquad(authToken: string): Promise<SquadLoadResult> {
+type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+async function loadSquad(authFetch: AuthFetch): Promise<SquadLoadResult> {
   try {
-    const response = await fetch("http://localhost:8080/api/squads/me", {
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
+    const response = await authFetch("http://localhost:8080/api/squads/me");
+    if (response.status === 401) return { data: null, notFound: false, error: "Your session has expired" };
     if (response.status === 404) return { data: null, notFound: true, error: null };
     if (!response.ok) return { data: null, notFound: false, error: "Failed to load squad" };
     return { data: (await response.json()) as SquadResponse, notFound: false, error: null };
@@ -26,7 +27,7 @@ async function loadSquad(authToken: string): Promise<SquadLoadResult> {
 }
 
 export default function SquadPage() {
-  const { token, ready } = useAuth();
+  const { token, ready, authFetch } = useAuth();
 
   const [squadData, setSquadData] = useState<SquadResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,32 +52,31 @@ export default function SquadPage() {
   }, []);
 
   const fetchSquad = useCallback(
-    async (authToken: string) => applySquad(await loadSquad(authToken)),
-    [applySquad]
+    async () => applySquad(await loadSquad(authFetch)),
+    [applySquad, authFetch]
   );
 
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
     // state is only set once the request settles, and not at all if the token changed meanwhile
-    loadSquad(token).then((result) => {
+    loadSquad(authFetch).then((result) => {
       if (!cancelled) applySquad(result);
     });
     return () => {
       cancelled = true;
     };
-  }, [token, applySquad]);
+  }, [token, authFetch, applySquad]);
 
   async function handleCreateSquad() {
     if (!token) return;
     setCreating(true);
     try {
-      const response = await fetch("http://localhost:8080/api/squads", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!response.ok) throw new Error("Failed to create squad");
-      await fetchSquad(token);
+      const response = await authFetch("http://localhost:8080/api/squads", { method: "POST" });
+      if (response.status === 401) return;
+      // 409: the squad already exists (e.g. a double click), so just load it
+      if (!response.ok && response.status !== 409) throw new Error("Failed to create squad");
+      await fetchSquad();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error occurred");
     } finally {
@@ -88,18 +88,19 @@ export default function SquadPage() {
     if (!token) return;
     setSellStatus((prev) => ({ ...prev, [playerId]: "Selling..." }));
     try {
-      const response = await fetch("http://localhost:8080/api/transfers/sell", {
+      const response = await authFetch("http://localhost:8080/api/transfers/sell", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ playerId }),
       });
+      if (response.status === 401) return;
       const message = await response.text();
       if (!response.ok) {
         setSellStatus((prev) => ({ ...prev, [playerId]: message }));
         return;
       }
       setSellStatus((prev) => ({ ...prev, [playerId]: "Sold" }));
-      await fetchSquad(token);
+      await fetchSquad();
     } catch {
       setSellStatus((prev) => ({ ...prev, [playerId]: "Something went wrong" }));
     }
@@ -123,11 +124,12 @@ export default function SquadPage() {
     setLineupStatus(null);
 
     try {
-      const response = await fetch("http://localhost:8080/api/squads/lineup", {
+      const response = await authFetch("http://localhost:8080/api/squads/lineup", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ startingPlayerIds: Array.from(selectedIds) }),
       });
+      if (response.status === 401) return;
 
       const message = await response.text();
 
@@ -137,7 +139,7 @@ export default function SquadPage() {
       }
 
       setLineupStatus("Lineup saved");
-      await fetchSquad(token);
+      await fetchSquad();
     } catch {
       setLineupStatus("Something went wrong");
     } finally {

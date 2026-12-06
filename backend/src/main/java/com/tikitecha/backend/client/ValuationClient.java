@@ -1,11 +1,13 @@
 package com.tikitecha.backend.client;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -22,8 +24,20 @@ public class ValuationClient {
 
     private final RestClient restClient;
 
-    public ValuationClient(@Value("${valuation.service.url}") String baseUrl) {
-        this.restClient = RestClient.create(baseUrl);
+    // bounded timeouts: the call happens inside the match transaction, so a hung service must fail fast
+    // (as a RestClientException, which MatchService treats as "play without price changes")
+    public ValuationClient(
+            @Value("${valuation.service.url}") String baseUrl,
+            @Value("${valuation.service.connect-timeout:2s}") Duration connectTimeout,
+            @Value("${valuation.service.read-timeout:5s}") Duration readTimeout
+    ) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(connectTimeout);
+        requestFactory.setReadTimeout(readTimeout);
+        this.restClient = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .build();
     }
 
     /**

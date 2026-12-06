@@ -1,13 +1,21 @@
 "use client";
 
-import { createContext, useContext, useSyncExternalStore, ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, useSyncExternalStore, ReactNode } from "react";
+import { useRouter } from "next/navigation";
 
 interface AuthContextType {
   token: string | null;
   /** false until the token has been read from localStorage (always false during server render) */
   ready: boolean;
+  /** true when the user was logged out because the backend rejected their token (e.g. it expired) */
+  sessionExpired: boolean;
   login: (token: string) => void;
   logout: () => void;
+  /**
+   * fetch with the JWT attached. A 401 means the token is missing, invalid or expired: the user is
+   * logged out and sent to /login. The response is still returned so callers can stop what they were doing.
+   */
+  authFetch: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -31,9 +39,13 @@ const getServerSnapshot = () => undefined;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const stored = useSyncExternalStore<string | null | undefined>(subscribe, getSnapshot, getServerSnapshot);
+  const token = stored ?? null;
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const router = useRouter();
 
   function login(newToken: string) {
     localStorage.setItem(TOKEN_KEY, newToken);
+    setSessionExpired(false);
     window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
   }
 
@@ -42,8 +54,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
   }
 
+  const authFetch = useCallback(
+    async (input: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      const response = await fetch(input, { ...init, headers });
+      if (response.status === 401) {
+        localStorage.removeItem(TOKEN_KEY);
+        setSessionExpired(Boolean(token));
+        window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+        router.push("/login");
+      }
+      return response;
+    },
+    [token, router]
+  );
+
   return (
-    <AuthContext.Provider value={{ token: stored ?? null, ready: stored !== undefined, login, logout }}>
+    <AuthContext.Provider
+      value={{ token, ready: stored !== undefined, sessionExpired, login, logout, authFetch }}
+    >
       {children}
     </AuthContext.Provider>
   );
