@@ -37,18 +37,21 @@ public class TransferController {
         this.transferService = transferService;
     }
 
+    /** The authenticated user's own transfer history; other users' transfers are never visible. */
     @GetMapping
     public List<Transaction> getTransfers(
-            @RequestParam(required = false) Long userId,
             @RequestParam(required = false) TransactionType type,
             @RequestParam(required = false) BigDecimal minAmount,
             @RequestParam(required = false) BigDecimal maxAmount
     ) {
-        ArrayList<Specification<Transaction>> filters = new ArrayList<>();
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        User user = userRepository.findByUsername(authentication.getName())
+                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
+        Long userId = user.getId();
 
-        if (userId != null) {
-            filters.add((root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get("user").get("id"), userId));
-        }
+        ArrayList<Specification<Transaction>> filters = new ArrayList<>();
+        filters.add((root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get("user").get("id"), userId));
+
         if (type != null) {
             filters.add((root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get("type"), type));
         }
@@ -57,10 +60,6 @@ public class TransferController {
         }
         if (maxAmount != null) {
             filters.add((root, query, criteriaBuilder) -> criteriaBuilder.lessThanOrEqualTo(root.get("price"), maxAmount));
-        }
-
-        if (filters.isEmpty()) {
-            return transactionRepository.findAll();
         }
 
         Specification<Transaction> spec = filters.get(0);

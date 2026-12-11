@@ -67,7 +67,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - **Concurrency-safe transactions**: pessimistic row-locking (`SELECT ... FOR UPDATE`) on a squad's budget, preventing race conditions from simultaneous transfers
 - Full validation chain on every purchase: duplicate squad/player checks, budget sufficiency, positional squad limits (max 2 GK / 5 DEF / 5 MID / 3 FWD), and a max-3-players-per-real-world-team rule
 - Selling refunds at **current market price** rather than original purchase price — a deliberate design choice letting users make real trading decisions, distinct from real FPL's rules
-- Full transaction audit log (`GET /api/transfers`, filterable by user/type/price range)
+- Full transaction audit log (`GET /api/transfers`, filterable by type/price range); each user only ever sees their own transfers
 - Lineup management: submit a full starting XI in one request, validated as a whole (exact position-count bounds, all players confirmed to belong to the squad) before being applied atomically. Purchases always join the bench, and both squads' XIs are re-validated before every match, so buying or selling can never sneak an illegal lineup onto the pitch
 - Frontend: `/squad` — view budget and roster, sell players, and set the starting XI via checkboxes with a live selection counter (client-side count check plus full backend validation)
 
@@ -90,9 +90,9 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - A Linear Regression model trained on real per-gameweek player histories pulled from FPL's own historical API (`element-summary/{id}/`), predicting a player's **next-gameweek points** from their season-to-date form: per-gameweek averages of minutes, points, goals, assists and clean sheets
 - **Training and serving share one feature module** (`data-pipeline/features.py`). In training, features come from cumulative sums over each player's gameweek history; when serving, the backend sends the season totals from the database plus the number of gameweeks played, and the service builds the identical per-gameweek averages. This rules out train/serve skew (an earlier version trained on single-gameweek stats but was served season totals, so predictions were far out of range)
 - Honestly evaluated against a baseline (always predicting the training mean) on a **time-based split** — trained on earlier gameweeks, tested on later ones, so no future data leaks into training: model MAE 1.24 vs. baseline 1.79 points (~31% better)
-- Served live from a separate FastAPI microservice (`data-pipeline/valuation_service.py`), called by the Spring Boot backend once per simulated match with a single batched request for every starter. If the service is down the match is still played, just without price changes
+- Served live from a separate FastAPI microservice (`data-pipeline/valuation_service.py`), called by the Spring Boot backend once per simulated match with a single batched request for every starter. The call is made before the match's database transaction opens, so a slow or unavailable service never holds a connection or row locks; if it is down the match is still played, just without price changes
 - Drives an in-game price mechanic: a starter's price rises 0.1 when predicted to score ≥ 4.0 points, falls 0.1 below 3.0, and holds in between, plus a 0.1 bump for actually scoring in that match — a deliberately more dynamic, more frequent pricing model than real FPL's
-- **Abuse-resistant market**: each player's net price movement is capped at ±0.3 per day and prices never fall below 3.5. Every movement is recorded in a `price_changes` table that serves as both the audit log and the source for the daily cap, and the player rows are locked during the update so concurrent matches can't both overshoot the cap
+- **Abuse-resistant market**: each squad can start only one price-moving match per day (later matches are still played, just without price changes), so replaying matches can't farm price rises; each player's net price movement is also capped at ±0.3 per day and prices never fall below 3.5. Every movement is recorded in a `price_changes` table that serves as both the audit log and the source for the daily cap, and the player rows are locked during the update so concurrent matches can't both overshoot the cap
 
 **Frontend**
 - Functional coverage of every backend feature through Phase 5 (auth, player browsing/buying, squad management, lineup editing, match simulation)
@@ -160,8 +160,8 @@ Visit `http://localhost:3000/players`.
 | PATCH  | `/api/squads/lineup`          | Yes            | Set the starting XI (validated as a whole)      |
 | POST   | `/api/transfers/buy`          | Yes            | Buy a player into the authenticated user's squad|
 | POST   | `/api/transfers/sell`         | Yes            | Sell a player from the authenticated user's squad, refunded at current market price |
-| GET    | `/api/transfers`              | No*            | List transactions, optionally filtered by `userId`, `type`, `minAmount`, `maxAmount` |
-| POST   | `/api/matches`                | Yes            | Simulate the authenticated user's squad (home) vs. `opponentSquadId` and return the result (triggers capped valuation updates for every starting player) |
+| GET    | `/api/transfers`              | Yes            | List the authenticated user's own transactions, optionally filtered by `type`, `minAmount`, `maxAmount` |
+| POST   | `/api/matches`                | Yes            | Simulate the authenticated user's squad (home) vs. `opponentSquadId` and return the result (the first match a squad starts each day triggers capped valuation updates for every starting player) |
 | GET    | `/api/matches/{id}/events`    | No*            | Get the event timeline for a simulated match, ordered by minute |
 | POST   | `/api/matches/vs-ai`          | Yes            | Simulate the authenticated user's squad against the AI manager |
 | GET    | `/api/matches/vs-ai/benchmark`| Yes            | Run `runs` (default 50, max 500) simulations of the authenticated user's squad vs. the AI manager and return a win/draw/loss tally (no price changes) |

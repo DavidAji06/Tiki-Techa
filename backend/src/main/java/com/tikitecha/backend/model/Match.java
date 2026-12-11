@@ -1,5 +1,7 @@
 package com.tikitecha.backend.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -27,6 +29,32 @@ public class Match {
 
     @Column(name = "played_at", nullable = false)
     private LocalDateTime playedAt;
+
+    /** The squad whose manager started this match; it is charged for the match's price movements. */
+    @ManyToOne
+    @JoinColumn(name = "initiated_by_squad_id")
+    @JsonIgnore
+    private Squad initiatedBy;
+
+    /** Whether this match moved market prices (see MatchService.MAX_PRICE_MOVING_MATCHES_PER_DAY). */
+    @Column(name = "prices_updated", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean pricesUpdated;
+
+    public Squad getInitiatedBy() {
+        return initiatedBy;
+    }
+
+    public void setInitiatedBy(Squad initiatedBy) {
+        this.initiatedBy = initiatedBy;
+    }
+
+    public boolean isPricesUpdated() {
+        return pricesUpdated;
+    }
+
+    public void setPricesUpdated(boolean pricesUpdated) {
+        this.pricesUpdated = pricesUpdated;
+    }
 
     public Long getId() {
         return id;
@@ -75,4 +103,4 @@ public class Match {
     public void setPlayedAt(LocalDateTime playedAt) {
         this.playedAt = playedAt;
     }
-}
+}

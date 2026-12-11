@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,7 +17,8 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClientException;
 
 import com.tikitecha.backend.client.ValuationClient;
@@ -54,6 +56,7 @@ public class MatchService {
     private final ValuationClient valuationClient;
     private final FixtureRepository fixtureRepository;
     private final PriceChangeRepository priceChangeRepository;
+    private final TransactionTemplate transactionTemplate;
 
     private static final Logger log = LoggerFactory.getLogger(MatchService.class);
 
@@ -68,6 +71,9 @@ public class MatchService {
     // can't pump (or crash) a price without limit
     private static final BigDecimal DAILY_PRICE_CAP = new BigDecimal("0.3");
     private static final BigDecimal MIN_PRICE = new BigDecimal("3.5");
+    // how many matches a squad can start per calendar day that move market prices; matches past this
+    // are still played, just without price changes. Stops managers replaying matches to farm price rises
+    static final int MAX_PRICE_MOVING_MATCHES_PER_DAY = 1;
 
 
     private static final double TACTIC_MODIFIER = 1.15; // placeholder value, can be adjusted based on tactics in the future
@@ -80,7 +86,8 @@ public class MatchService {
             PlayerRepository playerRepository,
             ValuationClient valuationClient,
             FixtureRepository fixtureRepository,
-            PriceChangeRepository priceChangeRepository
+            PriceChangeRepository priceChangeRepository,
+            PlatformTransactionManager transactionManager
     ) {
         this.squadPlayerRepository = squadPlayerRepository;
         this.matchRepository = matchRepository;
@@ -90,22 +97,23 @@ public class MatchService {
         this.valuationClient = valuationClient;
         this.fixtureRepository = fixtureRepository;
         this.priceChangeRepository = priceChangeRepository;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    // @Transactional must sit on the public entry points: Spring's proxy never sees calls to
-    // private methods, so an annotation on runSimulation would silently do nothing
-    @Transactional
+    // Not @Transactional: runSimulation calls the valuation service over HTTP first, with no
+    // transaction (and so no database connection or row lock) held, then does all of its writes
+    // in one short transaction.
     public Match simulateMatch(Long homeSquadId, Long awaySquadId) {
-    return runSimulation(homeSquadId, "Your squad", awaySquadId, "The opponent's squad", 1.0, 1.0);
-}
+        return runSimulation(homeSquadId, "Your squad", awaySquadId, "The opponent's squad",
+                homeSquadId, 1.0, 1.0);
+    }
 
-@Transactional
-public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
-    List<SquadPlayer> userStarters = loadValidStarters(userSquadId, "Your squad");
-    AiTactic tactic = scoutOpponent(userStarters);
-    return runSimulation(aiSquadId, "The AI manager's squad", userSquadId, "Your squad",
-            tactic.attackModifier(), tactic.defenseModifier());
-}
+    public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
+        List<SquadPlayer> userStarters = loadValidStarters(userSquadId, "Your squad");
+        AiTactic tactic = scoutOpponent(userStarters);
+        return runSimulation(aiSquadId, "The AI manager's squad", userSquadId, "Your squad",
+                userSquadId, tactic.attackModifier(), tactic.defenseModifier());
+    }
 
     private record AiTactic(double attackModifier, double defenseModifier) {}
 
@@ -135,8 +143,15 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
         return starters;
     }
 
+    /**
+     * Plays a match. Reads and the valuation-service call happen outside any transaction; the match,
+     * its events and any price changes are then written in one transaction.
+     *
+     * @param initiatorSquadId the squad whose manager started the match, charged against
+     *                         MAX_PRICE_MOVING_MATCHES_PER_DAY
+     */
     private Match runSimulation(Long homeSquadId, String homeLabel, Long awaySquadId, String awayLabel,
-                               double homeAttackModifier, double homeDefenseModifier) {
+                                Long initiatorSquadId, double homeAttackModifier, double homeDefenseModifier) {
         Squad homeSquad = squadRepository.findById(homeSquadId)
                 .orElseThrow(() -> new IllegalArgumentException(homeLabel + " was not found"));
         Squad awaySquad = squadRepository.findById(awaySquadId)
@@ -147,30 +162,65 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
 
         SimulatedScore score = computeScore(homeStarters, awayStarters, homeAttackModifier, homeDefenseModifier);
 
-        // call the valuation service before writing anything, so its latency never holds row locks
-        // and an outage can't leave a half-applied set of price changes behind
-        Map<Integer, Double> predictions = fetchPredictions(homeStarters, awayStarters);
+        // the HTTP call runs before the transaction opens, so a slow or hung valuation service never
+        // holds a database connection or row locks; skipped entirely once today's allowance is used
+        Map<Integer, Double> predictions = priceAllowanceUsed(initiatorSquadId)
+                ? null
+                : fetchPredictions(homeStarters, awayStarters);
 
-        Match match = new Match();
-        match.setHomeSquad(homeSquad);
-        match.setAwaySquad(awaySquad);
-        match.setHomeScore(score.homeGoals());
-        match.setAwayScore(score.awayGoals());
-        match.setPlayedAt(java.time.LocalDateTime.now());
-        matchRepository.save(match);
+        return transactionTemplate.execute(status -> {
+            // lock the initiating squad so two concurrent matches it starts can't both see an unused
+            // allowance; this also serialises with its transfers and lineup changes, which take the same lock
+            Squad initiator = squadRepository.findByIdForUpdate(initiatorSquadId)
+                    .orElseThrow(() -> new IllegalArgumentException("Squad " + initiatorSquadId + " was not found"));
+            ensureStartersUnchanged(homeSquadId, homeLabel, homeStarters);
+            ensureStartersUnchanged(awaySquadId, awayLabel, awayStarters);
 
-        generateMatchEvents(match, score.homeGoals(), score.awayGoals(), homeStarters, awayStarters);
+            boolean movePrices = predictions != null && !priceAllowanceUsed(initiatorSquadId);
 
-        List<Integer> scorerPlayerIds = matchEventRepository.findByMatchIdOrderByMinuteAsc(match.getId()).stream()
-        .filter(event -> event.getEventType() == MatchEventType.GOAL)
-        .map(event -> event.getPlayer().getId())
-        .toList();
+            Match match = new Match();
+            // the initiator is one of the two sides: use the instance just loaded in this transaction
+            match.setHomeSquad(homeSquadId.equals(initiatorSquadId) ? initiator : homeSquad);
+            match.setAwaySquad(awaySquadId.equals(initiatorSquadId) ? initiator : awaySquad);
+            match.setInitiatedBy(initiator);
+            match.setHomeScore(score.homeGoals());
+            match.setAwayScore(score.awayGoals());
+            match.setPlayedAt(LocalDateTime.now());
+            match.setPricesUpdated(movePrices);
+            matchRepository.save(match);
 
-        if (predictions != null) {
-            updatePlayerValuations(match, predictions, scorerPlayerIds);
+            List<Integer> scorerPlayerIds = generateMatchEvents(match, score.homeGoals(), score.awayGoals(),
+                    homeStarters, awayStarters);
+
+            if (movePrices) {
+                updatePlayerValuations(match, predictions, scorerPlayerIds);
+            }
+            return match;
+        });
+    }
+
+    /**
+     * Whether the squad has already started its quota of price-moving matches today. Without this,
+     * a manager could replay matches all day and push every one of their starters to the daily cap.
+     */
+    private boolean priceAllowanceUsed(Long squadId) {
+        LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
+        return matchRepository.countPriceMovingMatchesSince(squadId, startOfDay) >= MAX_PRICE_MOVING_MATCHES_PER_DAY;
+    }
+
+    /**
+     * The starters were read before the transaction opened; refuse to play if they changed since
+     * (e.g. a player was sold), rather than record a match for a lineup that no longer exists.
+     */
+    private void ensureStartersUnchanged(Long squadId, String whose, List<SquadPlayer> startersRead) {
+        Set<Integer> expected = startersRead.stream().map(sp -> sp.getPlayer().getId()).collect(Collectors.toSet());
+        Set<Integer> current = squadPlayerRepository.findBySquadId(squadId).stream()
+                .filter(SquadPlayer::isStarting)
+                .map(sp -> sp.getPlayer().getId())
+                .collect(Collectors.toSet());
+        if (!expected.equals(current)) {
+            throw new IllegalStateException(whose + "'s lineup changed while the match was being set up; please try again");
         }
-
-        return match;
     }
 
     public Map<String, Object> benchmarkVsAi(Long userSquadId, Long aiSquadId, int runs) {
@@ -270,14 +320,18 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
         return goals - 1;
     }
 
-    private void generateMatchEvents(Match match, int homeGoals, int awayGoals, List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
-    generateGoalEvents(match, homeGoals, homeStarters);
-    generateGoalEvents(match, awayGoals, awayStarters);
-    generateCardEvents(match, homeStarters);
-    generateCardEvents(match, awayStarters);
-}
+    /** @return the ids of every goalscorer (one entry per goal) */
+    private List<Integer> generateMatchEvents(Match match, int homeGoals, int awayGoals,
+                                              List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
+        List<Integer> scorers = new ArrayList<>();
+        generateGoalEvents(match, homeGoals, homeStarters, scorers);
+        generateGoalEvents(match, awayGoals, awayStarters, scorers);
+        generateCardEvents(match, homeStarters);
+        generateCardEvents(match, awayStarters);
+        return scorers;
+    }
 
-    private void generateGoalEvents(Match match, int goalCount, List<SquadPlayer> starters) {
+    private void generateGoalEvents(Match match, int goalCount, List<SquadPlayer> starters, List<Integer> scorers) {
         List<SquadPlayer> attackers = starters.stream()
                 .filter(sp -> sp.getPlayer().getPositionId() == 3 || sp.getPlayer().getPositionId() == 4)
                 .toList();
@@ -288,6 +342,7 @@ public Match simulateVsAi(Long userSquadId, Long aiSquadId) {
 
         for (int i = 0; i < goalCount; i++) {
             SquadPlayer scorer = attackers.get(random.nextInt(attackers.size()));
+            scorers.add(scorer.getPlayer().getId());
 
             MatchEvent event = new MatchEvent();
             event.setMatch(match);

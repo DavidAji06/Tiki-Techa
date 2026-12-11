@@ -24,7 +24,8 @@ public class ValuationClient {
 
     private final RestClient restClient;
 
-    // bounded timeouts: the call happens inside the match transaction, so a hung service must fail fast
+    // bounded timeouts: the request waits on this call (made before the match transaction opens), so a hung
+    // service must fail fast
     // (as a RestClientException, which MatchService treats as "play without price changes")
     public ValuationClient(
             @Value("${valuation.service.url}") String baseUrl,
