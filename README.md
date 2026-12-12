@@ -44,7 +44,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 **Auth & Users**
 - User registration and login with BCrypt password hashing
 - Stateless JWT-based authentication, validated on every request via a custom Spring Security filter
-- Global CORS + security configuration protecting all endpoints except public auth, player, and match-event (read-only) routes
+- Global CORS + security configuration protecting every endpoint except auth, health and the read-only player market (public so visitors can browse before registering). Match timelines are visible only to the two squads that played (anyone else gets a 404, so match IDs can't be probed)
 - Sensitive fields (password hashes) excluded from all API responses via `@JsonIgnore`
 - Registration input validated (username 3–30 of letters, digits, `_ . -`; password 8 characters to BCrypt's 72-byte limit); duplicate usernames, and duplicate squads for one user, are rejected by database unique constraints, so even simultaneous requests get a clean 409
 - Missing, invalid or expired tokens get a 401; the frontend then logs the user out and returns them to the login page with a "session expired" message
@@ -155,7 +155,7 @@ Visit `http://localhost:3000/players`.
 |--------|-------------------------------|:--------------:|------------------------------------------------|
 | POST   | `/api/auth/register`          | No             | Create a new user account                      |
 | POST   | `/api/auth/login`             | No             | Authenticate and receive a JWT                  |
-| GET    | `/api/players`                | No*            | List players, optionally filtered by `positionId`, `teamId`, `maxCost` |
+| GET    | `/api/players`                | No             | List players, optionally filtered by `positionId`, `teamId`, `maxCost` |
 | GET    | `/api/health`                 | No             | Backend + database connectivity check           |
 | POST   | `/api/squads`                 | Yes            | Create a squad for the authenticated user       |
 | GET    | `/api/squads`                 | Yes            | List every squad (id, manager, AI flag, player count, whether it has a valid XI) for choosing an opponent |
@@ -166,11 +166,9 @@ Visit `http://localhost:3000/players`.
 | GET    | `/api/transfers`              | Yes            | List the authenticated user's own transactions, optionally filtered by `type`, `minAmount`, `maxAmount` |
 | POST   | `/api/matches`                | Yes            | Simulate the authenticated user's squad (home) vs. `opponentSquadId` and return the result (the first match a squad starts each day triggers capped valuation updates for every starting player) |
 | GET    | `/api/matches/me`             | Yes            | The authenticated user's 20 most recent matches, newest first |
-| GET    | `/api/matches/{id}/events`    | No*            | Get the event timeline for a simulated match, ordered by minute |
+| GET    | `/api/matches/{id}/events`    | Yes            | Get the event timeline for a match your squad played, ordered by minute |
 | POST   | `/api/matches/vs-ai`          | Yes            | Simulate the authenticated user's squad against the AI manager |
 | GET    | `/api/matches/vs-ai/benchmark`| Yes            | Run `runs` (default 50, max 500) simulations of the authenticated user's squad vs. the AI manager and return a win/draw/loss tally (no price changes) |
-
-\* Public for now during development; access level to be finalized during later testing.
 
 ## Roadmap
 

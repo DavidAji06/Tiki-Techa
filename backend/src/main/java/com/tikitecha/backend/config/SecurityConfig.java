@@ -4,7 +4,6 @@ import java.util.List;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -48,9 +47,9 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // the player market is public so visitors can browse it before registering;
+                // everything else, match results included, requires login
                 .requestMatchers("/api/auth/**", "/api/health", "/api/players/**").permitAll()
-                // match results are public to read, but playing a match (which moves market prices) requires login
-                .requestMatchers(HttpMethod.GET, "/api/matches/*/events").permitAll()
                 .anyRequest().authenticated()
             )
             // a missing, invalid or expired token is 401 (not the default 403), so the frontend can

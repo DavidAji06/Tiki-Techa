@@ -92,9 +92,26 @@ public class MatchController {
         }
     }
 
+    /**
+     * A match's event timeline, only for the two squads that played it. Any other match is a 404,
+     * the same as a match that doesn't exist, so match ids can't be probed.
+     */
     @GetMapping("/{id}/events")
-    public List<MatchEvent> getMatchEvents(@PathVariable Long id) {
-        return matchEventRepository.findByMatchIdOrderByMinuteAsc(id);
+    public ResponseEntity<?> getMatchEvents(@PathVariable Long id) {
+        Long mySquadId;
+        try {
+            mySquadId = currentUserSquad().getId();
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(404).body("Match not found");
+        }
+        boolean played = matchRepository.findById(id)
+                .map(m -> m.getHomeSquad().getId().equals(mySquadId) || m.getAwaySquad().getId().equals(mySquadId))
+                .orElse(false);
+        if (!played) {
+            return ResponseEntity.status(404).body("Match not found");
+        }
+        List<MatchEvent> events = matchEventRepository.findByMatchIdOrderByMinuteAsc(id);
+        return ResponseEntity.ok(events);
     }
 
     @GetMapping("/vs-ai/benchmark")

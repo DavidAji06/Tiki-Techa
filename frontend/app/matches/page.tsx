@@ -91,7 +91,7 @@ export default function MatchesPage() {
   async function showMatch(m: Match) {
     setMatch(m);
     setEvents([]);
-    const response = await fetch(apiUrl(`/api/matches/${m.id}/events`));
+    const response = await authFetch(apiUrl(`/api/matches/${m.id}/events`));
     if (response.ok) setEvents(await response.json());
   }
 
