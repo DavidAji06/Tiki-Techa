@@ -20,6 +20,7 @@ import com.tikitecha.backend.model.MatchEvent;
 import com.tikitecha.backend.model.Squad;
 import com.tikitecha.backend.model.User;
 import com.tikitecha.backend.repository.MatchEventRepository;
+import com.tikitecha.backend.repository.MatchRepository;
 import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.repository.UserRepository;
 import com.tikitecha.backend.service.MatchService;
@@ -31,6 +32,7 @@ public class MatchController {
 
     private final MatchService matchService;
     private final MatchEventRepository matchEventRepository;
+    private final MatchRepository matchRepository;
     private final UserRepository userRepository;
     private final SquadRepository squadRepository;
 
@@ -38,11 +40,13 @@ public class MatchController {
     private Long aiManagerSquadId;
 
     public MatchController(MatchService matchService, MatchEventRepository matchEventRepository,
-                           UserRepository userRepository, SquadRepository squadRepository) {
+                           UserRepository userRepository, SquadRepository squadRepository,
+                           MatchRepository matchRepository) {
         this.matchService = matchService;
         this.matchEventRepository = matchEventRepository;
         this.userRepository = userRepository;
         this.squadRepository = squadRepository;
+        this.matchRepository = matchRepository;
     }
 
     /** The authenticated user's squad always plays at home; they choose the opponent. */
@@ -73,6 +77,16 @@ public class MatchController {
             Match match = matchService.simulateVsAi(mySquad.getId(), aiManagerSquadId);
             return ResponseEntity.ok(match);
         } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.status(400).body(e.getMessage());
+        }
+    }
+
+    /** The authenticated user's 20 most recent matches, newest first. */
+    @GetMapping("/me")
+    public ResponseEntity<?> getMyMatches() {
+        try {
+            return ResponseEntity.ok(matchRepository.findRecentBySquadId(currentUserSquad().getId()));
+        } catch (IllegalStateException e) {
             return ResponseEntity.status(400).body(e.getMessage());
         }
     }

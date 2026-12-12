@@ -3,6 +3,9 @@ package com.tikitecha.backend.controller;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+
+import org.springframework.beans.factory.annotation.Value;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +25,7 @@ import com.tikitecha.backend.model.User;
 import com.tikitecha.backend.repository.SquadPlayerRepository;
 import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.repository.UserRepository;
+import com.tikitecha.backend.service.LineupRules;
 import com.tikitecha.backend.service.TransferService;
 
 @RestController
@@ -32,6 +36,12 @@ public class SquadController {
     private final UserRepository userRepository;
     private final SquadPlayerRepository squadPlayerRepository;
     private final TransferService transferService;
+
+    @Value("${ai.manager.squad-id}")
+    private Long aiManagerSquadId;
+
+    /** One row of the opponent list: enough to pick an opponent, nothing private. */
+    public record SquadSummary(Long id, String username, boolean ai, int playerCount, boolean readyToPlay) {}
 
     public SquadController(SquadRepository squadRepository, UserRepository userRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService) {
         this.squadRepository = squadRepository;
@@ -62,6 +72,24 @@ public class SquadController {
         }
 
         return ResponseEntity.status(201).body(squad);
+    }
+
+    /** Every squad, for choosing an opponent; readyToPlay means it has a legal starting XI. */
+    @GetMapping
+    public List<SquadSummary> listSquads() {
+        Map<Long, List<SquadPlayer>> playersBySquad = squadPlayerRepository.findAll().stream()
+                .collect(Collectors.groupingBy(sp -> sp.getSquad().getId()));
+
+        return squadRepository.findAll().stream()
+                .map(squad -> {
+                    List<SquadPlayer> players = playersBySquad.getOrDefault(squad.getId(), List.of());
+                    List<SquadPlayer> starters = players.stream().filter(SquadPlayer::isStarting).toList();
+                    return new SquadSummary(squad.getId(), squad.getUser().getUsername(),
+                            squad.getId().equals(aiManagerSquadId), players.size(),
+                            LineupRules.isValidStartingXI(starters));
+                })
+                .sorted((a, b) -> Long.compare(a.id(), b.id()))
+                .toList();
     }
 
     @GetMapping("/me")
@@ -103,4 +131,4 @@ public class SquadController {
             return ResponseEntity.status(400).body(e.getMessage());
         }
     }
-}
+}

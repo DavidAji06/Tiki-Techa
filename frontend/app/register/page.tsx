@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@/context/AuthContext";
+import { apiUrl } from "@/lib/api";
 
 export default function RegisterPage() {
   const [username, setUsername] = useState("");
@@ -9,6 +12,7 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const { login } = useAuth();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -16,7 +20,7 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:8080/api/auth/register", {
+      const response = await fetch(apiUrl("/api/auth/register"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
@@ -27,7 +31,18 @@ export default function RegisterPage() {
         throw new Error(message || "Registration failed");
       }
 
-      router.push("/login");
+      // log straight in, so the user lands on their squad instead of a second form
+      const loginResponse = await fetch(apiUrl("/api/auth/login"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!loginResponse.ok) {
+        router.push("/login");
+        return;
+      }
+      login((await loginResponse.json()).token);
+      router.push("/squad");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -51,8 +66,12 @@ export default function RegisterPage() {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             required
+            minLength={3}
+            maxLength={30}
+            pattern="[A-Za-z0-9_.\-]+"
             className="w-full"
           />
+          <span className="font-mono text-xs text-chalk-dim">3–30 characters: letters, digits, _ . -</span>
         </div>
 
         <div className="flex flex-col gap-1">
@@ -65,8 +84,10 @@ export default function RegisterPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
+            minLength={8}
             className="w-full"
           />
+          <span className="font-mono text-xs text-chalk-dim">At least 8 characters</span>
         </div>
 
         {error && <p className="font-mono text-sm text-card-red">{error}</p>}
@@ -75,6 +96,9 @@ export default function RegisterPage() {
           {loading ? "Registering..." : "Register"}
         </button>
       </form>
+      <p className="mt-6 font-mono text-sm text-chalk-dim">
+        Already have an account? <Link href="/login" className="text-pulse underline">Log in</Link>
+      </p>
     </div>
   );
-}
+}

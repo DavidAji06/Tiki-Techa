@@ -8,7 +8,7 @@ import com.tikitecha.backend.model.SquadPlayer;
  * The rules a starting XI must satisfy. Checked when a lineup is set and again before every match,
  * since buying or selling players can change a squad's starters after its lineup was validated.
  */
-final class LineupRules {
+public final class LineupRules {
 
     static final int GK = 1;
     static final int DEF = 2;
@@ -19,6 +19,16 @@ final class LineupRules {
 
     static void validateStartingXI(List<SquadPlayer> starters) {
         validatePositions(starters.stream().map(sp -> sp.getPlayer().getPositionId()).toList());
+    }
+
+    /** Whether the given starters form a legal starting XI (the squad can play a match). */
+    public static boolean isValidStartingXI(List<SquadPlayer> starters) {
+        try {
+            validateStartingXI(starters);
+            return true;
+        } catch (IllegalStateException e) {
+            return false;
+        }
     }
 
     /** @throws IllegalStateException describing the first rule the given starters' positions break */

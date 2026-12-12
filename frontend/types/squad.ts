@@ -8,6 +8,7 @@ export interface SquadPlayerEntry {
 }
 
 export interface Squad {
+  user?: { id: number; username: string };
   id: number;
   budgetRemaining: number;
   createdAt: string;
@@ -16,4 +17,13 @@ export interface Squad {
 export interface SquadResponse {
   squad: Squad;
   players: SquadPlayerEntry[];
+}
+
+/** One row of GET /api/squads: used to pick an opponent. */
+export interface SquadSummary {
+  id: number;
+  username: string;
+  ai: boolean;
+  playerCount: number;
+  readyToPlay: boolean;
 }

@@ -98,6 +98,8 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Functional coverage of every backend feature through Phase 5 (auth, player browsing/buying, squad management, lineup editing, match simulation)
 - A distinctive, restrained visual design (dark, "sports-data HUD" identity — Chakra Petch display type, IBM Plex Sans/Mono, a single teal accent colour) applied across every page and the shared nav bar
 - Shared navigation bar across all pages, with conditional Login/Register vs. Logout links based on auth state
+- Guided home page (step-by-step progress from creating a squad to playing), player search/filter/sort with in-squad and affordability markers, squad page with live formation checks and price changes since purchase, opponent picker and AI match/benchmark on the matches page, match history, and a transfer history page
+- Backend URL configurable through `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8080`)
 
 ## Getting Started
 
@@ -156,12 +158,14 @@ Visit `http://localhost:3000/players`.
 | GET    | `/api/players`                | No*            | List players, optionally filtered by `positionId`, `teamId`, `maxCost` |
 | GET    | `/api/health`                 | No             | Backend + database connectivity check           |
 | POST   | `/api/squads`                 | Yes            | Create a squad for the authenticated user       |
+| GET    | `/api/squads`                 | Yes            | List every squad (id, manager, AI flag, player count, whether it has a valid XI) for choosing an opponent |
 | GET    | `/api/squads/me`              | Yes            | Get the authenticated user's squad and players  |
 | PATCH  | `/api/squads/lineup`          | Yes            | Set the starting XI (validated as a whole)      |
 | POST   | `/api/transfers/buy`          | Yes            | Buy a player into the authenticated user's squad|
 | POST   | `/api/transfers/sell`         | Yes            | Sell a player from the authenticated user's squad, refunded at current market price |
 | GET    | `/api/transfers`              | Yes            | List the authenticated user's own transactions, optionally filtered by `type`, `minAmount`, `maxAmount` |
 | POST   | `/api/matches`                | Yes            | Simulate the authenticated user's squad (home) vs. `opponentSquadId` and return the result (the first match a squad starts each day triggers capped valuation updates for every starting player) |
+| GET    | `/api/matches/me`             | Yes            | The authenticated user's 20 most recent matches, newest first |
 | GET    | `/api/matches/{id}/events`    | No*            | Get the event timeline for a simulated match, ordered by minute |
 | POST   | `/api/matches/vs-ai`          | Yes            | Simulate the authenticated user's squad against the AI manager |
 | GET    | `/api/matches/vs-ai/benchmark`| Yes            | Run `runs` (default 50, max 500) simulations of the authenticated user's squad vs. the AI manager and return a win/draw/loss tally (no price changes) |

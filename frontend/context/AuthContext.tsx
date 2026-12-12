@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 
 interface AuthContextType {
   token: string | null;
+  /** username from the JWT's subject claim, or null when logged out */
+  username: string | null;
   /** false until the token has been read from localStorage (always false during server render) */
   ready: boolean;
   /** true when the user was logged out because the backend rejected their token (e.g. it expired) */
@@ -34,6 +36,17 @@ function subscribe(onChange: () => void) {
 }
 
 const getSnapshot = () => localStorage.getItem(TOKEN_KEY);
+
+/** Reads the subject (username) from a JWT's payload. Display only: the backend verifies the token. */
+function usernameFromToken(token: string | null): string | null {
+  if (!token) return null;
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(payload)).sub ?? null;
+  } catch {
+    return null;
+  }
+}
 // undefined = not known yet (server render / hydration), as opposed to null = logged out
 const getServerSnapshot = () => undefined;
 
@@ -72,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ token, ready: stored !== undefined, sessionExpired, login, logout, authFetch }}
+      value={{ token, username: usernameFromToken(token), ready: stored !== undefined, sessionExpired, login, logout, authFetch }}
     >
       {children}
     </AuthContext.Provider>

@@ -1,80 +1,106 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useAuth } from "@/context/AuthContext";
+import { useMySquad } from "@/lib/useMySquad";
+import { apiUrl, formatPrice } from "@/lib/api";
+import { SQUAD_SIZE, startingXIProblem } from "@/lib/positions";
+import { Panel, SectionTitle, Stat, linkButtonBase, primaryLink, secondaryButton } from "@/components/ui";
 
-interface HealthResponse {
-  status: string;
-  database: string;
-  message: string;
-  error?: string;
-}
+type Health = { api: "UP" | "DOWN"; database: string } | null;
+
+const STEPS = [
+  { title: "Create a squad", body: "Every manager starts with £100m.", href: "/squad" },
+  { title: "Buy 15 players", body: "2 GK, 5 DEF, 5 MID, 3 FWD — max 3 from one club.", href: "/players" },
+  { title: "Pick your XI", body: "1 GK, 3–5 DEF, 2–5 MID, 1–3 FWD.", href: "/squad" },
+  { title: "Play matches", body: "Challenge another manager or the AI.", href: "/matches" },
+];
 
 export default function Home() {
-  const [data, setData] = useState<HealthResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const { token, username, ready } = useAuth();
+  const { result } = useMySquad();
+  const [health, setHealth] = useState<Health>(null);
 
   useEffect(() => {
-    fetch("http://localhost:8080/api/health")
+    fetch(apiUrl("/api/health"))
       .then((res) => res.json())
-      .then((resData: HealthResponse) => {
-        setData(resData);
-        setLoading(false);
-      })
-      .catch((err) => {
-        setData({
-          status: "DOWN",
-          database: "DISCONNECTED",
-          message: "Failed to connect to backend",
-          error: err.message,
-        });
-        setLoading(false);
-      });
+      .then((data) => setHealth({ api: "UP", database: data.database ?? "UNKNOWN" }))
+      .catch(() => setHealth({ api: "DOWN", database: "UNKNOWN" }));
   }, []);
 
+  const squad = result?.data;
+  const players = squad?.players ?? [];
+  const starters = players.filter((p) => p.starting).map((p) => p.player.positionId);
+  const xiReady = squad ? startingXIProblem(starters) === null : false;
+
+  // which step the user is on: 0 = no squad, 1 = buying, 2 = picking XI, 3 = ready to play
+  const step = !squad ? 0 : players.length < SQUAD_SIZE ? 1 : !xiReady ? 2 : 3;
+
   return (
-    <main className="min-h-screen bg-slate-900 text-white p-12 font-sans flex flex-col items-center justify-center">
-      <div className="max-w-md w-full bg-slate-800 border border-slate-700 rounded-xl p-6 shadow-xl">
-        <h1 className="text-2xl font-bold mb-4 text-emerald-400">
-          Tiki-Techa Pipe Check
-        </h1>
-
-        {loading ? (
-          <p className="text-slate-400 animate-pulse">Testing system connections...</p>
-        ) : (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-700 pb-2">
-              <span className="text-slate-400">Backend API:</span>
-              <span
-                className={`font-mono font-bold ${
-                  data?.status === "UP" ? "text-emerald-400" : "text-rose-500"
-                }`}
-              >
-                {data?.status}
-              </span>
-            </div>
-
-            <div className="flex justify-between items-center border-b border-slate-700 pb-2">
-              <span className="text-slate-400">PostgreSQL DB:</span>
-              <span
-                className={`font-mono font-bold ${
-                  data?.database === "CONNECTED"
-                    ? "text-emerald-400"
-                    : "text-rose-500"
-                }`}
-              >
-                {data?.database}
-              </span>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded border border-slate-700 mt-4">
-              <p className="text-xs text-slate-400 mb-1 font-semibold">Message:</p>
-              <p className="text-sm font-mono text-slate-200">
-                {data?.message || data?.error}
-              </p>
-            </div>
+    <div className="mx-auto w-full max-w-5xl px-6 py-12">
+      <div className="flex flex-wrap items-end justify-between gap-6">
+        <div>
+          <p className="font-mono text-xs uppercase tracking-wider text-pulse">Fantasy football · tactical simulation</p>
+          <h1 className="mt-2 font-display text-4xl font-bold tracking-wide text-chalk">
+            {ready && token && username ? `Welcome back, ${username}` : "Build a squad. Play the market."}
+          </h1>
+          <p className="mt-2 max-w-xl font-mono text-sm text-chalk-dim">
+            Real Premier League players, a live transfer market, and simulated matches that move prices.
+          </p>
+        </div>
+        {squad && (
+          <div className="flex gap-8">
+            <Stat value={`#${squad.squad.id}`} label="squad id" tone="chalk" />
+            <Stat value={formatPrice(squad.squad.budgetRemaining)} label="budget" />
+            <Stat value={`${players.length}/${SQUAD_SIZE}`} label="players" tone="chalk" />
           </div>
         )}
       </div>
-    </main>
+
+      {ready && !token && (
+        <div className="mt-8 flex gap-4">
+          <Link href="/register" className={primaryLink}>Register</Link>
+          <Link href="/login" className={`${secondaryButton} ${linkButtonBase}`}>Login</Link>
+        </div>
+      )}
+
+      <div className="mt-12">
+        <SectionTitle>{token ? "Your progress" : "How it works"}</SectionTitle>
+        <ol className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((s, i) => {
+            const done = token && i < step;
+            const current = token && i === step;
+            return (
+              <li key={s.title}>
+                <Link href={s.href} className="block h-full">
+                  <Panel className={`h-full transition-colors hover:border-pulse ${current ? "border-pulse" : ""}`}>
+                    <div className="flex items-center justify-between font-mono text-xs">
+                      <span className={current ? "text-pulse" : "text-chalk-dim"}>STEP {i + 1}</span>
+                      {done && <span className="text-pulse">✓ done</span>}
+                      {current && <span className="text-pulse">next →</span>}
+                    </div>
+                    <div className="mt-2 font-display text-lg font-bold text-chalk">{s.title}</div>
+                    <p className="mt-1 font-mono text-xs text-chalk-dim">{s.body}</p>
+                  </Panel>
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <p className="mt-16 font-mono text-xs text-chalk-dim">
+        {health === null ? (
+          "Checking services..."
+        ) : (
+          <>
+            API <span className={health.api === "UP" ? "text-pulse" : "text-card-red"}>{health.api}</span>
+            {" · "}DB{" "}
+            <span className={health.database === "CONNECTED" ? "text-pulse" : "text-card-red"}>{health.database}</span>
+          </>
+        )}
+      </p>
+    </div>
   );
 }
