@@ -77,10 +77,10 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Expected goals modeled as a genuine **Poisson process** (goals sampled via Knuth's algorithm) rather than arbitrary randomness — the same statistical approach used in real football analytics models
 - Full match event timeline: goals placed at realistic minutes and attributed to real attacking players; independent per-player card probability (yellow/red)
 - Playing a match requires login: your own squad always plays at home and you choose the opponent, so nobody can trigger matches (and the price movements they cause) for squads they don't own
-- Frontend: `/matches` — enter an opponent's squad ID, simulate, and view the resulting scoreline and full event timeline sorted by minute
+- Frontend: `/matches` — pick an opponent from the list of squads (`GET /api/squads`, which shows which are ready to play), simulate, and view the resulting scoreline and full event timeline sorted by minute
 
 **AI Manager**
-- A dedicated, real 15-player squad (`ai_manager`), assembled through the same buy/lineup endpoints every user goes through — no special-cased data
+- A dedicated, real 15-player squad owned by the `ai_manager` user, assembled through the same buy/lineup endpoints every user goes through — no special-cased data. The backend finds it by that username (configurable with `AI_MANAGER_USERNAME`), not by a fixed squad ID, so it works on any database
 - Deterministic weakness-scouting: before kickoff, the AI compares the human opponent's own attack rating against their defense rating to find the weaker side
 - A tactical modifier is applied to the shared simulation engine — the AI presses forward against a weak defense, or sits back and controls the game against a weak attack — verified directly via decision logging (the scouted values and chosen tactic are consistent and reproducible for a given squad)
 - Fixed roster, adaptive tactics: the same AI squad plays differently depending on who it's facing, rather than every match being identical
@@ -186,7 +186,7 @@ Visit `http://localhost:3000/players`.
 ## Future Improvements
 
 - **Refresh-token auth**: short-lived in-memory access token + long-lived httpOnly-cookie refresh token, rather than the current single long-lived JWT — considered and consciously deferred in favor of shipping features first.
-- **Match opponents**: currently requires manually entering both squad IDs for user-vs-user matches; planned options are challenging a friend directly or being matched against a randomly generated opponent squad.
+- **Match opponents**: opponents are currently picked from a list of every squad; planned options are challenging a friend directly or being matched against a randomly generated opponent squad.
 - **AI manager difficulty tiers**: currently one fixed AI squad; multiple squads of varying strength would let the tactical modifier's win rate be tuned per tier rather than as a single fixed value.
 - **Single-player lineup toggle**: new signings always join the bench and the XI can only be changed through the full lineup PATCH; a dedicated single-player swap would be a smaller, more ergonomic addition.
 

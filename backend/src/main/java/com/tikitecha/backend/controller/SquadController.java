@@ -5,8 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import org.springframework.beans.factory.annotation.Value;
-
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -25,6 +23,7 @@ import com.tikitecha.backend.model.User;
 import com.tikitecha.backend.repository.SquadPlayerRepository;
 import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.repository.UserRepository;
+import com.tikitecha.backend.service.AiManagerService;
 import com.tikitecha.backend.service.LineupRules;
 import com.tikitecha.backend.service.TransferService;
 
@@ -37,17 +36,17 @@ public class SquadController {
     private final SquadPlayerRepository squadPlayerRepository;
     private final TransferService transferService;
 
-    @Value("${ai.manager.squad-id}")
-    private Long aiManagerSquadId;
+    private final AiManagerService aiManagerService;
 
     /** One row of the opponent list: enough to pick an opponent, nothing private. */
     public record SquadSummary(Long id, String username, boolean ai, int playerCount, boolean readyToPlay) {}
 
-    public SquadController(SquadRepository squadRepository, UserRepository userRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService) {
+    public SquadController(SquadRepository squadRepository, UserRepository userRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService, AiManagerService aiManagerService) {
         this.squadRepository = squadRepository;
         this.userRepository = userRepository;
         this.squadPlayerRepository = squadPlayerRepository;
         this.transferService = transferService;
+        this.aiManagerService = aiManagerService;
     }
 
     @PostMapping
@@ -79,6 +78,7 @@ public class SquadController {
     public List<SquadSummary> listSquads() {
         Map<Long, List<SquadPlayer>> playersBySquad = squadPlayerRepository.findAll().stream()
                 .collect(Collectors.groupingBy(sp -> sp.getSquad().getId()));
+        Long aiManagerSquadId = aiManagerService.findSquadId().orElse(null);
 
         return squadRepository.findAll().stream()
                 .map(squad -> {
@@ -131,4 +131,4 @@ public class SquadController {
             return ResponseEntity.status(400).body(e.getMessage());
         }
     }
-}
+}
