@@ -12,9 +12,9 @@ export interface Club {
   players: SquadPlayerEntry[];
   squads: SquadSummary[];
   matches: Match[];
-  /** null while the backend has no league endpoints; the pages then say so instead of showing made-up standings */
+  /** null if the league couldn't be loaded; everything else still works */
   league: { table: LeagueRow[]; fixtures: LeagueFixture[] } | null;
-  /** net price change per player over the last 7 days, or null when the backend doesn't serve it */
+  /** net price change per player over the last 7 days, or null if it couldn't be loaded */
   movements: Map<number, number> | null;
 }
 

@@ -67,3 +67,9 @@ export function bestXI<T extends { positionId: number; totalPoints: number }>(pl
   }
   return picked;
 }
+
+/** 1 -> "1st". */
+export function ordinal(n: number) {
+  const tail = n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+  return `${n}${tail}`;
+}

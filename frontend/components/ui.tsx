@@ -79,7 +79,7 @@ export function Movement({ from, to }: { from: number; to: number }) {
   );
 }
 
-export function Kind({ league }: { league?: boolean }) {
+export function Kind({ league }: { league: boolean }) {
   return <span className={`whitespace-nowrap rounded px-2 py-0.5 text-sm font-semibold ${league ? "bg-raised text-turf" : "bg-raised text-dim"}`}>{league ? "League" : "Friendly"}</span>;
 }
 
@@ -111,8 +111,8 @@ export function Skeleton() {
 
 export function LeagueMissing() {
   return (
-    <EmptyState title="The league hasn't kicked off" action={<Link href="/matches" className="btn">Play a friendly</Link>}>
-      This server doesn&apos;t run a league yet. You can still play friendlies against any manager.
+    <EmptyState title="The league isn't available" action={<Link href="/matches" className="btn">Play a friendly</Link>}>
+      The game server didn&apos;t send the table. You can still play friendlies.
     </EmptyState>
   );
 }

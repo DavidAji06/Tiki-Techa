@@ -38,9 +38,10 @@ export function usePlay(club: Club) {
           <div className="flex min-w-0 flex-col items-center gap-4"><Crest name={sides[1]} size={120} /><span className="max-w-full truncate text-3xl sm:text-5xl">{sides[1]}</span></div>
         </div>
       ), async () => {
-        const body = opponent.ai ? undefined : JSON.stringify({ opponentSquadId: opponent.squadId, ...(options.league ? { league: true, home } : {}) });
-        const res = await authFetch(apiUrl(opponent.ai ? "/api/matches/vs-ai" : "/api/matches"), {
-          method: "POST", body, headers: body ? { "Content-Type": "application/json" } : undefined,
+        const res = await authFetch(apiUrl("/api/matches"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ opponentSquadId: opponent.squadId, league: Boolean(options.league), home }),
         });
         if (!res.ok) throw new Error((await res.text()) || "The match couldn't be played. Try again.");
         const match = (await res.json()) as Match;

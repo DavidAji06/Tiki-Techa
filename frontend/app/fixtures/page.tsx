@@ -51,7 +51,7 @@ function Fixtures({ club }: { club: Club }) {
             <tbody>
               {opponents.map(([id, name]) => (
                 <tr key={id}>
-                  <td className="w-1/2 max-w-0"><span className="flex items-center gap-3"><Crest name={name} size={34} /><span className="truncate font-semibold">{name}</span></span></td>
+                  <td className="w-1/2 max-w-0"><span className="flex items-center gap-3"><Crest name={name} size={34} /><Link href={`/managers/${id}`} className="truncate font-semibold hover:text-turf hover:underline">{name}</Link></span></td>
                   <td>{cell(fixtures.find((f) => f.opponentSquadId === id && f.home))}</td>
                   <td>{cell(fixtures.find((f) => f.opponentSquadId === id && !f.home))}</td>
                 </tr>

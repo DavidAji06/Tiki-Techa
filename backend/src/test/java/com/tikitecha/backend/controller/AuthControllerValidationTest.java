@@ -34,4 +34,11 @@ class AuthControllerValidationTest {
         // only 40 characters, but 80 bytes once UTF-8 encoded
         assertNotNull(AuthController.validateRegistration("david", "é".repeat(40)));
     }
+
+    @Test
+    void keepsAiManagerNamesForTheGame() {
+        assertNotNull(AuthController.validateRegistration("ai_invincibles", "correct-horse"));
+        assertNotNull(AuthController.validateRegistration("AI_Dave", "correct-horse"));
+        assertNull(AuthController.validateRegistration("aidan", "correct-horse"));
+    }
 }

@@ -28,6 +28,9 @@ public class User {
     @Column(nullable = false)
     final LocalDateTime createdAt = LocalDateTime.now();
 
+    /** Never matches a BCrypt hash, so nobody can log in to the account. */
+    private static final String NO_LOGIN = "!";
+
     protected User() {}
 
     public User(String username, String passwordHash) {
@@ -35,8 +38,17 @@ public class User {
         this.passwordHash = passwordHash;
     }
 
+    /** An account for the game itself to use, such as an AI manager. */
+    public static User withoutLogin(String username) {
+        return new User(username, NO_LOGIN);
+    }
+
+    public void disableLogin() { this.passwordHash = NO_LOGIN; }
+    public boolean canLogIn() { return !NO_LOGIN.equals(passwordHash); }
+
     public Long getId() { return id; }
     public String getUsername() { return username; }
+    public void setUsername(String username) { this.username = username; }
     public String getPasswordHash() { return passwordHash; }
     public LocalDateTime getCreatedAt() { return createdAt; }
-}
+}

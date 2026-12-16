@@ -1,12 +1,13 @@
 /**
  * The demo club: an in-browser stand-in for the backend, used only with DEMO_TOKEN. It answers the
- * same paths with the same shapes, including the league endpoints the backend doesn't have yet, so
- * it doubles as their spec. Players are invented; only club names are real.
+ * same paths with the same shapes, and its match engine and AI squads are simplified copies of
+ * MatchService and AiSquadBuilder. Players are invented; only club names are real.
  */
-import { bestXI, SQUAD_LIMITS, startingXIProblem } from "@/lib/positions";
+import { SQUAD_LIMITS, startingXIProblem } from "@/lib/positions";
 import { LeagueRow } from "@/types/league";
 import { Match, MatchEvent } from "@/types/match";
 import { Player } from "@/types/player";
+import { AiLevel, SquadSummary } from "@/types/squad";
 import { Transaction } from "@/types/transaction";
 
 const TEAMS: [string, string][] = [
@@ -19,7 +20,8 @@ const FIRST = "Tomas Idris Callum Mateo Yannick Ruben Kofi Elias Jonah Dario Mar
 const LAST = "Halvorsen Okoye Brandt Vasquez Moreau Tanaka Adeyemi Kovac Whitlock Santoro Lindqvist Barros Mensah Dunmore Petrov Castell Jansen Oduya Ferreira Novak Ashdown Bellamy Cisse Rourke Yilmaz Keller Duarte Sorensen Achebe Marchetti Holloway Ndiaye".split(" ");
 const RIVALS = ["route1_rob", "halfspace_hana", "gegen_gary", "parkthebus", "false9_fran", "setpiece_sam", "thirdman_theo"];
 const MY_ID = 1;
-const AI_ID = 99;
+// level, squad quality and how much it gains from exploiting a weaker side, as in AiDifficulty
+const AIS: [AiLevel, string, number, number][] = [["EASY", "ai_sunday_league", 0.45, 1], ["MEDIUM", "ai_mid_table", 0.7, 1.08], ["HARD", "ai_title_contender", 0.88, 1.15], ["EXPERT", "ai_invincibles", 1, 1.2]];
 
 function rng(seed: number) {
   return () => {
@@ -31,7 +33,7 @@ function rng(seed: number) {
 }
 const tenth = (n: number) => Math.round(n * 10) / 10;
 
-interface DemoSquad { id: number; username: string; ai: boolean; budget: number; players: { id: number; bought: number; starting: boolean }[] }
+interface DemoSquad { id: number; username: string; difficulty: AiLevel | null; budget: number; players: { id: number; bought: number; starting: boolean }[] }
 interface State {
   players: Player[];
   squads: DemoSquad[];
@@ -71,39 +73,58 @@ function makePlayers(rand: () => number): Player[] {
   return players;
 }
 
-function makeSquad(id: number, username: string, ai: boolean, players: Player[], rand: () => number): DemoSquad {
-  for (;;) {
-    const chosen: Player[] = [];
-    const pool = [...players].sort(() => rand() - 0.5);
-    for (const pos of [4, 3, 2, 1]) {
-      for (const p of pool) {
-        if (p.positionId !== pos || chosen.filter((c) => c.positionId === pos).length >= SQUAD_LIMITS[pos]) continue;
-        if (chosen.filter((c) => c.team.id === p.team.id).length < 3) chosen.push(p);
-      }
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const score = (p: Player) => (p.positionId >= 3 ? p.goalsScored + p.assists : p.cleanSheets - p.goalsConceded * 0.1);
+const ratings = (xi: Player[]) => ({ attack: mean(xi.filter((p) => p.positionId >= 3).map(score)), defence: mean(xi.filter((p) => p.positionId < 3).map(score)) });
+
+// position and share of the target rating: a 4-3-3 with a star and some squad players
+const SLOTS = [[4, 1.5], [3, 1.2], [4, 1], [3, 0.9], [4, 0.8], [3, 0.6], [1, 1], [2, 1], [2, 1], [2, 1], [2, 1]] as const;
+
+/** Squad of the given quality (1 = the best £100m buys), with `noise` so that rivals differ. */
+function makeSquad(id: number, username: string, difficulty: AiLevel | null, quality: number, players: Player[], rand: () => number, noise = 0): DemoSquad {
+  const jitter = new Map(players.map((p) => [p.id, rand() * noise]));
+  const pick = (value: (p: Player, share: number) => number) => {
+    for (let costWeight = 0.001; ; costWeight += 0.05) {
+      const chosen: Player[] = [];
+      const add = (position: number, worth: (p: Player) => number) => {
+        const open = players.filter((p) => p.positionId === position && !chosen.includes(p) && chosen.filter((c) => c.team.id === p.team.id).length < 3
+          // shirts show surnames, so two the same in one squad would be confusing
+          && !chosen.some((c) => c.name.split(" ")[1] === p.name.split(" ")[1]));
+        chosen.push(open.reduce((best, p) => (worth(p) > worth(best) ? p : best)));
+      };
+      for (const [position, share] of SLOTS) add(position, (p) => value(p, share) + jitter.get(p.id)! - costWeight * p.nowCost);
+      for (const position of [1, 2, 3, 3]) add(position, (p) => jitter.get(p.id)! * 0.1 - p.nowCost);
+      const cost = chosen.reduce((n, p) => n + p.nowCost, 0);
+      if (cost <= 100) return { chosen, cost };
     }
-    const cost = chosen.reduce((s, p) => s + p.nowCost, 0);
-    if (cost > 99.5 || cost < 90) continue;
-    // the shirts show surnames, so a squad with two of the same would be confusing; and a mix of clubs looks better
-    if (new Set(chosen.map((p) => p.name.split(" ")[1])).size < 15 || new Set(chosen.map((p) => p.team.id)).size < 12) continue;
-    const xi = new Set(bestXI(chosen).map((p) => p.id));
-    return { id, username, ai, budget: tenth(100 - cost), players: chosen.map((p) => ({ id: p.id, bought: p.nowCost, starting: xi.has(p.id) })) };
+  };
+  let squad = pick(score);
+  if (quality < 1) {
+    const best = ratings(squad.chosen.slice(0, 11));
+    squad = pick((p, share) => -Math.abs(score(p) - share * quality * (p.positionId >= 3 ? best.attack : best.defence)));
   }
+  return { id, username, difficulty, budget: tenth(100 - squad.cost), players: squad.chosen.map((p, i) => ({ id: p.id, bought: p.nowCost, starting: i < 11 })) };
 }
 
 function simulate(s: State, home: DemoSquad, away: DemoSquad, opts: { league: boolean; by: number; at: Date; prices: boolean }, rand: () => number): Match {
   const get = (id: number) => s.players.find((p) => p.id === id)!;
   const xi = (q: DemoSquad) => q.players.filter((p) => p.starting).map((p) => get(p.id));
-  const strength = (q: DemoSquad) => xi(q).reduce((n, p) => n + p.totalPoints, 0);
-  const goals = (lambda: number) => {
+  const goals = (attack: number, defence: number) => {
+    const expected = Math.min(4, Math.max(0.2, (1.3 * (Math.max(attack, 0) + 1)) / (Math.max(defence, 0) + 1)));
     let n = -1;
-    for (let product = 1; product > Math.exp(-lambda); n++) product *= rand();
+    for (let product = 1; product > Math.exp(-expected); n++) product *= rand();
     return n;
   };
-  const ratio = (strength(home) / strength(away)) ** 1.6;
+  const h = ratings(xi(home));
+  const a = ratings(xi(away));
+  // the AI always hosts, and presses a weak defence or sits back against a weak attack
+  const tactic = AIS.find(([level]) => level === home.difficulty)?.[3] ?? 1;
+  if (a.defence < a.attack) h.attack *= tactic;
+  else h.defence *= tactic;
   const match: Match = {
     id: s.nextId++,
-    homeScore: goals(1.5 * ratio),
-    awayScore: goals(1.25 / ratio),
+    homeScore: goals(h.attack, a.defence),
+    awayScore: goals(a.attack, h.defence),
     playedAt: opts.at.toISOString(),
     pricesUpdated: opts.prices,
     homeSquad: { id: home.id, user: { id: home.id, username: home.username } },
@@ -138,9 +159,13 @@ function simulate(s: State, home: DemoSquad, away: DemoSquad, opts: { league: bo
 function create(): State {
   const rand = rng(2026);
   const players = makePlayers(rand);
-  const squads = [makeSquad(MY_ID, "demo_manager", false, players, rand), ...RIVALS.map((r, i) => makeSquad(i + 2, r, false, players, rand)), makeSquad(AI_ID, "ai_manager", true, players, rand)];
+  const squads = [
+    makeSquad(MY_ID, "demo_manager", null, 0.72, players, rand, 2),
+    ...RIVALS.map((r, i) => makeSquad(i + 2, r, null, 0.5 + rand() * 0.35, players, rand, 3)),
+    ...AIS.map(([level, name, quality], i) => makeSquad(90 + i, name, level, quality, players, rand)),
+  ];
   const s: State = { players, squads, matches: [], events: {}, movements: {}, transactions: [], nextId: 1 };
-  const humans = squads.filter((q) => !q.ai);
+  const humans = squads.filter((q) => !q.difficulty);
   const pairs = humans.flatMap((h) => humans.filter((a) => a !== h).map((a) => [h, a] as const)).sort(() => rand() - 0.5);
   const now = Date.now();
   const played = pairs.slice(0, 36);
@@ -155,7 +180,7 @@ function create(): State {
   return s;
 }
 
-const KEY = "demo-club-v1";
+const KEY = "demo-club-v2";
 let state: State | null = null;
 function current(): State {
   if (state) return state;
@@ -175,7 +200,7 @@ export function resetDemo() {
 }
 
 function table(s: State, until?: Date): LeagueRow[] {
-  const rows = s.squads.filter((q) => !q.ai).map((q) => {
+  const rows = s.squads.filter((q) => !q.difficulty).map((q) => {
     const row: LeagueRow = { squadId: q.id, username: q.username, played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, points: 0, form: "", previousPosition: 0 };
     for (const m of s.matches) {
       if (!m.league || (until && new Date(m.playedAt) >= until)) continue;
@@ -241,14 +266,15 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
       persist();
       return text("Lineup updated successfully");
     }
-    if (path === "/api/matches" || path === "/api/matches/vs-ai") {
-      const ai = path.endsWith("vs-ai");
-      const other = s.squads.find((q) => q.id === (ai ? AI_ID : body.opponentSquadId));
+    if (path === "/api/matches") {
+      const other = s.squads.find((q) => q.id === body.opponentSquadId);
       if (!other || !ready(me) || !ready(other)) return text("Both squads need a valid starting XI", 400);
+      const ai = other.difficulty !== null;
+      if (ai && body.league) return text("League matches are only played against other managers", 400);
       const atHome = !ai && body.home !== false;
       const [home, away] = atHome ? [me, other] : [other, me];
-      if (body.league && s.matches.some((m) => m.league && m.homeSquad.id === home.id && m.awaySquad.id === away.id)) return text("You've already played this league fixture", 400);
-      const match = simulate(s, home, away, { league: Boolean(body.league), by: MY_ID, at: new Date(), prices: pricesLeft() }, Math.random);
+      if (body.league && s.matches.some((m) => m.league && m.homeSquad.id === home.id && m.awaySquad.id === away.id)) return text("This league match has already been played", 400);
+      const match = simulate(s, home, away, { league: Boolean(body.league), by: MY_ID, at: new Date(), prices: !ai && pricesLeft() }, Math.random);
       persist();
       return json(match);
     }
@@ -257,7 +283,16 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
 
   if (path === "/api/players") return json(s.players);
   if (path === "/api/players/price-movements") return json(Object.entries(s.movements).filter(([, d]) => d !== 0).map(([id, delta]) => ({ playerId: Number(id), delta })));
-  if (path === "/api/squads") return json(s.squads.map((q) => ({ id: q.id, username: q.username, ai: q.ai, playerCount: q.players.length, readyToPlay: ready(q) })));
+  const summary = (q: DemoSquad): SquadSummary => {
+    const r = ready(q) ? ratings(q.players.filter((p) => p.starting).map((p) => player(p.id)!)) : { attack: 0, defence: 0 };
+    return { id: q.id, username: q.username, ai: q.difficulty !== null, difficulty: q.difficulty, playerCount: q.players.length, readyToPlay: ready(q), attackRating: r.attack, defenseRating: r.defence };
+  };
+  if (path === "/api/squads") return json(s.squads.map(summary));
+  const squadId = path.match(/^\/api\/squads\/(\d+)$/);
+  if (squadId) {
+    const q = s.squads.find((x) => x.id === Number(squadId[1]));
+    return q ? json({ summary: summary(q), players: q.players.map((x) => ({ player: player(x.id), starting: x.starting })) }) : text("Squad not found", 404);
+  }
   if (path === "/api/squads/me") return json({ squad: { id: me.id, budgetRemaining: me.budget, createdAt: s.matches[0].playedAt }, players: me.players.map((x) => ({ id: x.id, player: player(x.id), purchasePrice: x.bought, starting: x.starting })) });
   if (path === "/api/transfers") return json(s.transactions);
   if (path === "/api/matches/me") return json(s.matches.filter((m) => m.homeSquad.id === MY_ID || m.awaySquad.id === MY_ID).sort((a, b) => b.playedAt.localeCompare(a.playedAt)).slice(0, 20));
@@ -266,7 +301,7 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
     return json(table(s).map((r) => ({ ...r, previousPosition: before.indexOf(r.squadId) + 1 })));
   }
   if (path === "/api/league/fixtures") {
-    return json(s.squads.filter((q) => q.id !== MY_ID && !q.ai).flatMap((q) => [true, false].map((home) => ({
+    return json(s.squads.filter((q) => q.id !== MY_ID && !q.difficulty).flatMap((q) => [true, false].map((home) => ({
       opponentSquadId: q.id, opponentUsername: q.username, opponentReady: ready(q), home,
       match: s.matches.find((m) => m.league && m.homeSquad.id === (home ? MY_ID : q.id) && m.awaySquad.id === (home ? q.id : MY_ID)) ?? null,
     }))));
@@ -275,7 +310,8 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
     const runs = Math.min(500, Math.max(1, Number(url.searchParams.get("runs")) || 50));
     const scratch: State = { ...s, players: s.players, matches: [], events: {}, movements: {} };
     const tally = { userWins: 0, draws: 0, aiWins: 0 };
-    const ai = s.squads.find((q) => q.ai)!;
+    const ai = s.squads.find((q) => q.difficulty && q.id === Number(url.searchParams.get("aiSquadId")));
+    if (!ai) return text("Choose an AI manager to test against", 400);
     for (let i = 0; i < runs; i++) {
       const m = simulate(scratch, ai, me, { league: false, by: MY_ID, at: new Date(), prices: false }, Math.random);
       tally[m.homeScore > m.awayScore ? "aiWins" : m.homeScore < m.awayScore ? "userWins" : "draws"]++;

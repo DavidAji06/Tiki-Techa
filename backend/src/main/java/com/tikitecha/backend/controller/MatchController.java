@@ -2,6 +2,7 @@ package com.tikitecha.backend.controller;
 
 import java.util.List;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,7 +23,6 @@ import com.tikitecha.backend.repository.MatchEventRepository;
 import com.tikitecha.backend.repository.MatchRepository;
 import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.repository.UserRepository;
-import com.tikitecha.backend.service.AiManagerService;
 import com.tikitecha.backend.service.MatchService;
 
 @RestController
@@ -36,20 +36,21 @@ public class MatchController {
     private final UserRepository userRepository;
     private final SquadRepository squadRepository;
 
-    private final AiManagerService aiManagerService;
 
     public MatchController(MatchService matchService, MatchEventRepository matchEventRepository,
                            UserRepository userRepository, SquadRepository squadRepository,
-                           MatchRepository matchRepository, AiManagerService aiManagerService) {
+                           MatchRepository matchRepository) {
         this.matchService = matchService;
         this.matchEventRepository = matchEventRepository;
         this.userRepository = userRepository;
         this.squadRepository = squadRepository;
         this.matchRepository = matchRepository;
-        this.aiManagerService = aiManagerService;
     }
 
-    /** The authenticated user's squad always plays at home; they choose the opponent. */
+    /**
+     * Plays the authenticated user's squad against another user's (league match or friendly) or an AI
+     * manager's (always a friendly).
+     */
     @PostMapping
     public ResponseEntity<?> simulateMatch(@RequestBody SimulateMatchRequest request) {
         try {
@@ -60,25 +61,13 @@ public class MatchController {
             if (request.getOpponentSquadId().equals(mySquad.getId())) {
                 throw new IllegalArgumentException("A squad can't play against itself");
             }
-            Match match = matchService.simulateMatch(mySquad.getId(), request.getOpponentSquadId());
-            return ResponseEntity.ok(match);
+            return ResponseEntity.ok(matchService.simulateMatch(mySquad.getId(), request.getOpponentSquadId(),
+                    request.isLeague(), request.isHome()));
         } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.status(400).body(e.getMessage());
-        }
-    }
-
-    @PostMapping("/vs-ai")
-    public ResponseEntity<?> simulateVsAi() {
-        try {
-            Squad mySquad = currentUserSquad();
-            Long aiManagerSquadId = aiManagerService.requireSquadId();
-            if (mySquad.getId().equals(aiManagerSquadId)) {
-                throw new IllegalStateException("The AI manager can't play against itself");
-            }
-            Match match = matchService.simulateVsAi(mySquad.getId(), aiManagerSquadId);
-            return ResponseEntity.ok(match);
-        } catch (IllegalArgumentException | IllegalStateException e) {
-            return ResponseEntity.status(400).body(e.getMessage());
+        } catch (DataIntegrityViolationException e) {
+            // both managers started the same league match at once: the other one's result stands
+            return ResponseEntity.status(409).body("This league match has already been played");
         }
     }
 
@@ -115,13 +104,13 @@ public class MatchController {
     }
 
     @GetMapping("/vs-ai/benchmark")
-    public ResponseEntity<?> benchmarkVsAi(@RequestParam(defaultValue = "50") int runs) {
+    public ResponseEntity<?> benchmarkVsAi(@RequestParam Long aiSquadId, @RequestParam(defaultValue = "50") int runs) {
         try {
             if (runs < 1 || runs > MAX_BENCHMARK_RUNS) {
                 throw new IllegalArgumentException("runs must be between 1 and " + MAX_BENCHMARK_RUNS);
             }
             Squad mySquad = currentUserSquad();
-            return ResponseEntity.ok(matchService.benchmarkVsAi(mySquad.getId(), aiManagerService.requireSquadId(), runs));
+            return ResponseEntity.ok(matchService.benchmarkVsAi(mySquad.getId(), aiSquadId, runs));
         } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.status(400).body(e.getMessage());
         }

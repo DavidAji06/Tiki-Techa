@@ -1,6 +1,7 @@
 package com.tikitecha.backend.controller;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,6 +30,7 @@ public class AuthController {
     private final JwtService jwtService;
 
     private static final Pattern USERNAME_PATTERN = Pattern.compile("[A-Za-z0-9_.-]{3,30}");
+    private static final String RESERVED_PREFIX = "ai_";
     private static final int MIN_PASSWORD_LENGTH = 8;
     // BCrypt only uses the first 72 bytes of a password, and Spring's encoder rejects anything longer
     private static final int MAX_PASSWORD_BYTES = 72;
@@ -81,6 +83,9 @@ public class AuthController {
     static String validateRegistration(String username, String password) {
         if (username == null || !USERNAME_PATTERN.matcher(username).matches()) {
             return "Username must be 3-30 characters: letters, digits, '_', '.' or '-'";
+        }
+        if (username.toLowerCase(Locale.ROOT).startsWith(RESERVED_PREFIX)) {
+            return "Usernames starting with '" + RESERVED_PREFIX + "' are kept for the AI managers";
         }
         if (password == null || password.length() < MIN_PASSWORD_LENGTH) {
             return "Password must be at least " + MIN_PASSWORD_LENGTH + " characters";

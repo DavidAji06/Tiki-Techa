@@ -14,16 +14,16 @@ export function fromMySide(match: Match, mySquadId: number) {
 }
 
 /**
- * Whether I started this match. Without initiatedBySquadId it follows from today's rules:
- * the manager who starts a match is at home, except against the AI, which is always at home.
+ * Whether I started this match. Old matches don't say, but followed a rule: the manager who started
+ * it was at home, except against the AI, which was always at home.
  */
 export function startedByMe(match: Match, mySquadId: number, squads: SquadSummary[]): boolean {
-  if (match.initiatedBySquadId !== undefined) return match.initiatedBySquadId === mySquadId;
+  if (match.initiatedBySquadId !== null) return match.initiatedBySquadId === mySquadId;
   const { home, opponent } = fromMySide(match, mySquadId);
   return home || Boolean(squads.find((s) => s.id === opponent.id)?.ai);
 }
 
-/** The first match a squad starts each day moves prices. True while that match is still available. */
+/** The first match a squad starts against another user each day moves prices. True while that is still available. */
 export function dailyMarketAvailable(matches: Match[], mySquadId: number, squads: SquadSummary[]): boolean {
   const today = new Date().toDateString();
   return !matches.some(
@@ -32,8 +32,8 @@ export function dailyMarketAvailable(matches: Match[], mySquadId: number, squads
 }
 
 /**
- * Works out each event's side. The backend doesn't send it yet, so it is inferred from my current
- * squad; if the goals then don't add up to the score (a scorer has since been sold, or both squads
+ * Works out each event's side. Matches played before the backend recorded it are inferred from my
+ * current squad; if the goals then don't add up to the score (a scorer has since been sold, or both squads
  * own him) the sides can't be trusted and null is returned.
  */
 export function withSides(match: Match, events: MatchEvent[], mySquadId: number, myPlayerIds: Set<number>) {

@@ -17,6 +17,11 @@ public class Squad {
     @JoinColumn(name = "user_id", nullable = false, unique = true)
     private User user;
 
+    /** Set only for the AI managers' squads; null for a user's. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ai_difficulty")
+    private AiDifficulty aiDifficulty;
+
     @Column(nullable = false)
     final LocalDateTime createdAt = LocalDateTime.now();
 
@@ -44,7 +49,19 @@ public class Squad {
         this.budgetRemaining = budgetRemaining;
     }
 
+    public AiDifficulty getAiDifficulty() {
+        return aiDifficulty;
+    }
+
+    public void setAiDifficulty(AiDifficulty aiDifficulty) {
+        this.aiDifficulty = aiDifficulty;
+    }
+
+    public boolean isAi() {
+        return aiDifficulty != null;
+    }
+
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
-}
+}

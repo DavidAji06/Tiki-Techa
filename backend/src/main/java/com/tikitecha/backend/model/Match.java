@@ -40,6 +40,35 @@ public class Match {
     @Column(name = "prices_updated", nullable = false, columnDefinition = "boolean not null default false")
     private boolean pricesUpdated;
 
+    /**
+     * "homeId-awayId" for a league match, null for a friendly. The unique constraint is what guarantees
+     * each pair plays only once at each ground, even if both managers press play at the same moment.
+     */
+    @Column(name = "league_key", unique = true)
+    @JsonIgnore
+    private String leagueKey;
+
+    public static String leagueKey(Long homeSquadId, Long awaySquadId) {
+        return homeSquadId + "-" + awaySquadId;
+    }
+
+    public String getLeagueKey() {
+        return leagueKey;
+    }
+
+    public void setLeagueKey(String leagueKey) {
+        this.leagueKey = leagueKey;
+    }
+
+    public boolean isLeague() {
+        return leagueKey != null;
+    }
+
+    /** null for matches played before this was recorded. */
+    public Long getInitiatedBySquadId() {
+        return initiatedBy == null ? null : initiatedBy.getId();
+    }
+
     public Squad getInitiatedBy() {
         return initiatedBy;
     }
@@ -103,4 +132,4 @@ public class Match {
     public void setPlayedAt(LocalDateTime playedAt) {
         this.playedAt = playedAt;
     }
-}
+}

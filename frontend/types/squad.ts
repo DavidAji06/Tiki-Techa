@@ -19,11 +19,24 @@ export interface SquadResponse {
   players: SquadPlayerEntry[];
 }
 
+export type AiLevel = "EASY" | "MEDIUM" | "HARD" | "EXPERT";
+
 /** One row of GET /api/squads: used to pick an opponent. */
 export interface SquadSummary {
   id: number;
   username: string;
   ai: boolean;
+  /** set only for AI managers */
+  difficulty: AiLevel | null;
   playerCount: number;
   readyToPlay: boolean;
+  /** ratings of the saved XI, as the match engine sees it; 0 when it isn't ready to play */
+  attackRating: number;
+  defenseRating: number;
+}
+
+/** GET /api/squads/{id}: any manager's squad, without the private parts (budget, what they paid). */
+export interface SquadDetail {
+  summary: SquadSummary;
+  players: { player: Player; starting: boolean }[];
 }

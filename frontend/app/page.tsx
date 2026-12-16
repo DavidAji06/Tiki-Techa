@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useChosenAi } from "@/components/AiPicker";
 import ClubGate, { CreateSquad } from "@/components/ClubGate";
 import Crest from "@/components/Crest";
 import Icon from "@/components/Icon";
@@ -14,11 +15,12 @@ import { Change, EmptyState, Figures, Form, LeagueMissing, Page, Panel } from "@
 import { usePlay } from "@/components/usePlay";
 import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
+import { AI_LEVELS } from "@/lib/ai";
 import { formatPrice } from "@/lib/api";
 import { DEMO_TOKEN } from "@/lib/demoToken";
 import { dailyMarketAvailable, fromMySide, startedByMe, streak } from "@/lib/match";
 import { milestones } from "@/lib/milestones";
-import { SQUAD_SIZE, formation, startingXIProblem } from "@/lib/positions";
+import { SQUAD_SIZE, formation, ordinal, startingXIProblem } from "@/lib/positions";
 import { Player } from "@/types/player";
 
 export default function Home() {
@@ -73,7 +75,7 @@ function Setup({ club }: { club: Club | null }) {
     { title: "Create your squad", body: "You start with £100m.", action: <CreateSquad /> },
     { title: "Sign 15 players", body: `Two keepers, five defenders, five midfielders and three forwards, with no more than three from one club.${club ? ` You have ${count}.` : ""}`, action: <Link href="/players" className="btn">Open the market</Link> },
     { title: "Pick your starting XI", body: "One keeper, three to five defenders, two to five midfielders and one to three forwards.", action: <Link href="/squad" className="btn">Pick my XI</Link> },
-    { title: "Play your first match", body: "Your first match each day also moves your starters' prices.", action: null },
+    { title: "Play your first match", body: "Matches against other managers earn league points, and the first one each day moves your starters' prices.", action: null },
   ];
   return (
     <Page>
@@ -116,7 +118,7 @@ function Hub({ club }: { club: Club }) {
   const row = club.league?.table.find((r) => r.squadId === me);
   const position = club.league ? club.league.table.findIndex((r) => r.squadId === me) + 1 : 0;
   const next = club.league?.fixtures.find((f) => !f.match && f.opponentReady);
-  const ai = club.squads.find((s) => s.ai && s.readyToPlay);
+  const ai = useChosenAi(club.squads);
   const opponent = next ? { squadId: next.opponentSquadId, username: next.opponentUsername } : ai ? { squadId: ai.id, username: ai.username, ai: true } : null;
   const theirRow = club.league?.table.findIndex((r) => r.squadId === opponent?.squadId) ?? -1;
   const marketOpen = dailyMarketAvailable(club.matches, me, club.squads);
@@ -159,15 +161,16 @@ function Hub({ club }: { club: Club }) {
                   <div className="min-w-0">
                     <h1 className={`break-words !font-extrabold !leading-[0.95] ${opponent.username.length > 12 ? "!text-[clamp(2.25rem,3.4vw,3rem)]" : "!text-[clamp(3rem,4.6vw,4.25rem)]"}`}>{opponent.username}</h1>
                     <p className="mt-2 text-dim">
-                      {theirRow >= 0 && position ? `They're ${ordinal(theirRow + 1)}, you're ${ordinal(position)}` : opponent.ai ? "Scouts your weaker side and adapts" : "Manager"}
+                      {theirRow >= 0 && position ? `They're ${ordinal(theirRow + 1)}, you're ${ordinal(position)}` : ai?.difficulty ? `${AI_LEVELS[ai.difficulty].label} AI manager` : "Manager"}
                     </p>
+                    <Link href={`/managers/${opponent.squadId}`} className="link mt-2 inline-block">View their squad</Link>
                   </div>
                 </div>
                 <div className="mt-auto pt-8">
                   <button className="btn w-full !min-h-14 text-lg" disabled={playing} onClick={(e) => play(e, opponent, next ? { league: true, home: next.home } : {})}>
                     <Icon name="play" size={16} />{next ? "Play league match" : "Play friendly"}
                   </button>
-                  <p className="mt-3 text-sm text-dim">{marketOpen ? "This is your first match today, so it moves your starters' prices." : "Today's price change is done. More matches won't move prices until tomorrow."}</p>
+                  <p className="mt-3 text-sm text-dim">{!next ? "Matches against the AI don't earn points or move prices." : marketOpen ? "This is your first match today, so it also moves your starters' prices." : "Three points for a win. Today's price change is done, so prices won't move."}</p>
                   {error && <p role="alert" className="mt-3 text-down">{error}</p>}
                 </div>
               </>
@@ -222,9 +225,4 @@ function Hub({ club }: { club: Club }) {
       </div>
     </Page>
   );
-}
-
-function ordinal(n: number) {
-  const tail = n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
-  return `${n}${tail}`;
 }

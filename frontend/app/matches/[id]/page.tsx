@@ -83,7 +83,7 @@ function MatchCentre({ match, club, events, failed }: { match: Match; club: Club
     return (
       <div className={`flex min-w-0 flex-col items-center gap-3 text-center ${side === "home" ? "sm:flex-row-reverse sm:text-right" : "sm:flex-row sm:text-left"}`}>
         <Crest name={squad.user.username} size={72} />
-        <div className="min-w-0 max-w-full"><div className="truncate font-display text-2xl font-bold sm:text-4xl">{squad.user.username}</div>{squad.id === me && <div className="text-dim">You</div>}</div>
+        <div className="min-w-0 max-w-full"><Link href={`/managers/${squad.id}`} className="block truncate font-display text-2xl font-bold hover:text-turf sm:text-4xl">{squad.user.username}</Link>{squad.id === me && <div className="text-dim">You</div>}</div>
       </div>
     );
   };
@@ -135,11 +135,11 @@ function MatchCentre({ match, club, events, failed }: { match: Match; club: Club
                 <span className="w-9 text-right font-display text-xl font-bold text-dim">{e.minute}&apos;</span>
                 <EventMark type={e.eventType} />
                 <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{e.player.name}</span>
-                  <span className="block text-sm text-dim">{{ GOAL: "Goal", YELLOW_CARD: "Yellow card", RED_CARD: "Red card" }[e.eventType]}{e.homeSide !== undefined && ` for ${(e.homeSide ? match.homeSquad : match.awaySquad).user.username}`}</span></span>
+                  <span className="block text-sm text-dim">{{ GOAL: "Goal", YELLOW_CARD: "Yellow card", RED_CARD: "Red card" }[e.eventType]}{e.homeSide !== null && ` for ${(e.homeSide ? match.homeSquad : match.awaySquad).user.username}`}</span></span>
               </li>
             ))}
           </ol>
-          {!sided && !failed && events.length > 0 && <p className="mt-3 text-sm text-dim">This server doesn&apos;t say which side each player was on.</p>}
+          {!sided && !failed && events.length > 0 && <p className="mt-3 text-sm text-dim">This match is too old to show which side each player was on.</p>}
         </Panel>
         {over && <Aftermath match={match} club={club} outcome={view.outcome} />}
       </div>
@@ -154,6 +154,8 @@ function EventMark({ type }: { type: MatchEvent["eventType"] }) {
 
 function Aftermath({ match, club, outcome }: { match: Match; club: Club; outcome: "W" | "D" | "L" }) {
   const [before] = useState(() => readBefore(match.id));
+  const opponent = fromMySide(match, club.squad.id).opponent.id;
+  const vsAi = club.squads.some((s) => s.ai && s.id === opponent);
   const points = { W: 3, D: 1, L: 0 }[outcome];
   const changes = before ? club.players.filter((p) => p.player.id in before.prices).map((p) => ({ player: p.player, change: Number(p.player.nowCost) - before.prices[p.player.id] })).filter((c) => Math.abs(c.change) > 0.01).sort((a, b) => b.change - a.change) : [];
   return (
@@ -164,7 +166,7 @@ function Aftermath({ match, club, outcome }: { match: Match; club: Club; outcome
       <Panel title="Player prices">
         {changes.length ? (
           <ul>{changes.map((c) => <li key={c.player.id} className="flex items-center justify-between gap-4 border-t border-line py-2.5 first:border-t-0"><span className="min-w-0 truncate font-semibold">{c.player.name}</span><span className="flex shrink-0 gap-4"><span className="text-dim">{formatPrice(c.player.nowCost)}</span><Change value={c.change} /></span></li>)}</ul>
-        ) : <p className="text-dim">{match.pricesUpdated ? before ? "None of your starters' prices changed." : "This match moved player prices." : "This match didn't move any prices."}</p>}
+        ) : <p className="text-dim">{match.pricesUpdated ? before ? "None of your starters' prices changed." : "This match moved player prices." : vsAi ? "Matches against the AI don't move prices." : "This match didn't move any prices."}</p>}
       </Panel>
     </div>
   );

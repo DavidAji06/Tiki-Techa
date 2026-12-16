@@ -1,5 +1,6 @@
 package com.tikitecha.backend.controller;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,12 +12,15 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.tikitecha.backend.dto.SetLineupRequest;
+import com.tikitecha.backend.model.AiDifficulty;
+import com.tikitecha.backend.model.Player;
 import com.tikitecha.backend.model.Squad;
 import com.tikitecha.backend.model.SquadPlayer;
 import com.tikitecha.backend.model.User;
@@ -25,6 +29,7 @@ import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.repository.UserRepository;
 import com.tikitecha.backend.service.AiManagerService;
 import com.tikitecha.backend.service.LineupRules;
+import com.tikitecha.backend.service.MatchService;
 import com.tikitecha.backend.service.TransferService;
 
 @RestController
@@ -38,8 +43,13 @@ public class SquadController {
 
     private final AiManagerService aiManagerService;
 
-    /** One row of the opponent list: enough to pick an opponent, nothing private. */
-    public record SquadSummary(Long id, String username, boolean ai, int playerCount, boolean readyToPlay) {}
+    /** One row of the opponent list. The ratings are those of the saved XI, 0 if it isn't ready to play. */
+    public record SquadSummary(Long id, String username, boolean ai, AiDifficulty difficulty, int playerCount,
+                               boolean readyToPlay, double attackRating, double defenseRating) {}
+
+    /** Another manager's squad as anyone may see it: no budget and no purchase prices. */
+    public record SquadDetail(SquadSummary summary, List<SquadMember> players) {}
+    public record SquadMember(Player player, boolean starting) {}
 
     public SquadController(SquadRepository squadRepository, UserRepository userRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService, AiManagerService aiManagerService) {
         this.squadRepository = squadRepository;
@@ -76,20 +86,35 @@ public class SquadController {
     /** Every squad, for choosing an opponent; readyToPlay means it has a legal starting XI. */
     @GetMapping
     public List<SquadSummary> listSquads() {
+        aiManagerService.ensureSquads();
         Map<Long, List<SquadPlayer>> playersBySquad = squadPlayerRepository.findAll().stream()
                 .collect(Collectors.groupingBy(sp -> sp.getSquad().getId()));
-        Long aiManagerSquadId = aiManagerService.findSquadId().orElse(null);
 
         return squadRepository.findAll().stream()
-                .map(squad -> {
-                    List<SquadPlayer> players = playersBySquad.getOrDefault(squad.getId(), List.of());
-                    List<SquadPlayer> starters = players.stream().filter(SquadPlayer::isStarting).toList();
-                    return new SquadSummary(squad.getId(), squad.getUser().getUsername(),
-                            squad.getId().equals(aiManagerSquadId), players.size(),
-                            LineupRules.isValidStartingXI(starters));
-                })
-                .sorted((a, b) -> Long.compare(a.id(), b.id()))
+                .map(squad -> summarise(squad, playersBySquad.getOrDefault(squad.getId(), List.of())))
+                .sorted(Comparator.comparing(SquadSummary::id))
                 .toList();
+    }
+
+    /** Any manager's squad, so users can look at an opponent before playing. */
+    @GetMapping("/{id}")
+    public ResponseEntity<?> getSquad(@PathVariable Long id) {
+        return squadRepository.findById(id)
+                .<ResponseEntity<?>>map(squad -> {
+                    List<SquadPlayer> players = squadPlayerRepository.findBySquadId(id);
+                    return ResponseEntity.ok(new SquadDetail(summarise(squad, players),
+                            players.stream().map(sp -> new SquadMember(sp.getPlayer(), sp.isStarting())).toList()));
+                })
+                .orElseGet(() -> ResponseEntity.status(404).body("Squad not found"));
+    }
+
+    private static SquadSummary summarise(Squad squad, List<SquadPlayer> players) {
+        List<SquadPlayer> starters = players.stream().filter(SquadPlayer::isStarting).toList();
+        boolean ready = LineupRules.isValidStartingXI(starters);
+        return new SquadSummary(squad.getId(), squad.getUser().getUsername(), squad.isAi(), squad.getAiDifficulty(),
+                players.size(), ready,
+                ready ? MatchService.calculateAttackRating(starters) : 0,
+                ready ? MatchService.calculateDefenseRating(starters) : 0);
     }
 
     @GetMapping("/me")

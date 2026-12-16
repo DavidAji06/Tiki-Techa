@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Crest from "@/components/Crest";
 import { Form, Movement } from "@/components/ui";
 import { LeagueRow } from "@/types/league";
@@ -25,7 +26,7 @@ export default function LeagueTable({ rows, mySquadId, full = false }: { rows: L
               <tr key={r.squadId} className={mine ? "bg-raised font-bold" : ""} aria-current={mine || undefined}>
                 <td className={`num !pr-0 font-display text-xl font-bold ${mine ? "text-turf" : ""}`}>{i + 1}</td>
                 <td className="!px-1"><Movement from={r.previousPosition} to={i + 1} /></td>
-                <td className="w-full max-w-0"><span className="flex items-center gap-3"><Crest name={r.username} size={full ? 32 : 26} /><span className="truncate">{r.username}</span></span></td>
+                <td className="w-full max-w-0"><span className="flex items-center gap-3"><Crest name={r.username} size={full ? 32 : 26} /><Link href={`/managers/${r.squadId}`} className="truncate hover:text-turf hover:underline">{r.username}</Link></span></td>
                 <td className={`num text-dim ${full ? "max-sm:hidden" : ""}`}>{r.played}</td>
                 {full && <><td className="num text-dim max-sm:hidden">{r.won}</td><td className="num text-dim max-sm:hidden">{r.drawn}</td><td className="num text-dim max-sm:hidden">{r.lost}</td><td className="num text-dim max-md:hidden">{r.goalsFor}</td><td className="num text-dim max-md:hidden">{r.goalsAgainst}</td></>}
                 {full && <td className="num">{signed(gd(r))}</td>}

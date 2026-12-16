@@ -14,6 +14,8 @@ public interface SquadRepository extends JpaRepository<Squad, Long> {
 
     Optional<Squad> findSquadByUserId(Long userId);
 
+    Optional<Squad> findByUserUsername(String username);
+
     /** Locks the squad row (SELECT ... FOR UPDATE), serialising work that must happen once per squad. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Squad s where s.id = :id")

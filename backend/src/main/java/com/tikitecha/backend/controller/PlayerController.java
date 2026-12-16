@@ -1,6 +1,7 @@
 package com.tikitecha.backend.controller;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -10,8 +11,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.tikitecha.backend.dto.PriceMovement;
 import com.tikitecha.backend.model.Player;
 import com.tikitecha.backend.repository.PlayerRepository;
+import com.tikitecha.backend.repository.PriceChangeRepository;
 import com.tikitecha.backend.specification.PlayerSpecification;
 
 
@@ -19,10 +22,20 @@ import com.tikitecha.backend.specification.PlayerSpecification;
 @RequestMapping("/api/players")
 public class PlayerController {
 
-    private final PlayerRepository playerRepository;
+    private static final int MAX_MOVEMENT_DAYS = 30;
 
-    public PlayerController(PlayerRepository playerRepository) {
+    private final PlayerRepository playerRepository;
+    private final PriceChangeRepository priceChangeRepository;
+
+    public PlayerController(PlayerRepository playerRepository, PriceChangeRepository priceChangeRepository) {
         this.playerRepository = playerRepository;
+        this.priceChangeRepository = priceChangeRepository;
+    }
+
+    /** Net price change over the last few days, for players whose price moved. */
+    @GetMapping("/price-movements")
+    public List<PriceMovement> getPriceMovements(@RequestParam(defaultValue = "7") int days) {
+        return priceChangeRepository.sumDeltasSince(LocalDateTime.now().minusDays(Math.clamp(days, 1, MAX_MOVEMENT_DAYS)));
     }
 
     @GetMapping
@@ -54,4 +67,4 @@ public class PlayerController {
 
     return playerRepository.findAll(spec);
 }
-}
+}

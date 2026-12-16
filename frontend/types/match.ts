@@ -12,10 +12,10 @@ export interface Match {
   pricesUpdated: boolean;
   homeSquad: MatchSquad;
   awaySquad: MatchSquad;
-  /** true for a league match. Missing until the backend has a league: every match is then a friendly */
-  league?: boolean;
-  /** squad whose manager started the match. Missing until the backend sends it */
-  initiatedBySquadId?: number;
+  /** false for a friendly */
+  league: boolean;
+  /** squad whose manager started the match; null for old matches */
+  initiatedBySquadId: number | null;
 }
 
 export interface MatchEvent {
@@ -23,8 +23,8 @@ export interface MatchEvent {
   minute: number;
   eventType: "GOAL" | "YELLOW_CARD" | "RED_CARD";
   player: { id: number; name: string };
-  /** which side the player was on. Missing until the backend sends it (see lib/match.ts) */
-  homeSide?: boolean;
+  /** which side the player was on; null for old matches (see withSides in lib/match.ts) */
+  homeSide: boolean | null;
 }
 
 export interface BenchmarkResult {

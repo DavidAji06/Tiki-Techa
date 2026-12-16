@@ -15,6 +15,12 @@ public interface MatchRepository extends JpaRepository<Match, Long> {
     @Query("select count(m) from Match m where m.initiatedBy.id = :squadId and m.pricesUpdated = true and m.playedAt >= :since")
     long countPriceMovingMatchesSince(@Param("squadId") Long squadId, @Param("since") LocalDateTime since);
 
+    /** Every league match, oldest first. */
+    @Query("select m from Match m where m.leagueKey is not null order by m.playedAt, m.id")
+    List<Match> findLeagueMatches();
+
+    boolean existsByLeagueKey(String leagueKey);
+
     /** The given squad's most recent matches, home or away, newest first. */
     @Query("select m from Match m where m.homeSquad.id = :squadId or m.awaySquad.id = :squadId order by m.playedAt desc, m.id desc limit 20")
     List<Match> findRecentBySquadId(@Param("squadId") Long squadId);

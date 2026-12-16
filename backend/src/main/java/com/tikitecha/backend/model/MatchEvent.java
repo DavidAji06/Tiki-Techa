@@ -24,6 +24,18 @@ public class MatchEvent{
     @Column(name = "minute", nullable = false)
     private Integer minute;
 
+    /** Whether the player was on the home side (both squads can own him). null for older matches. */
+    @Column(name = "home_side")
+    private Boolean homeSide;
+
+    public Boolean getHomeSide() {
+        return homeSide;
+    }
+
+    public void setHomeSide(Boolean homeSide) {
+        this.homeSide = homeSide;
+    }
+
     public Long getId() {
         return id;
     }
@@ -63,4 +75,4 @@ public class MatchEvent{
     public void setMinute(Integer minute) {
         this.minute = minute;
     }
-}
+}
