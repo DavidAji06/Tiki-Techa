@@ -1,0 +1,41 @@
+import Crest from "@/components/Crest";
+import { Form, Movement } from "@/components/ui";
+import { LeagueRow } from "@/types/league";
+
+const gd = (r: LeagueRow) => r.goalsFor - r.goalsAgainst;
+export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
+
+export default function LeagueTable({ rows, mySquadId, full = false }: { rows: LeagueRow[]; mySquadId: number; full?: boolean }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="data">
+        <thead>
+          <tr>
+            <th className="num !pr-0">#</th><th className="!px-1"><span className="sr-only">Movement today</span></th><th>Manager</th><th className={`num ${full ? "max-sm:hidden" : ""}`}>Played</th>
+            {full && <><th className="num max-sm:hidden">Won</th><th className="num max-sm:hidden">Drawn</th><th className="num max-sm:hidden">Lost</th><th className="num max-md:hidden">For</th><th className="num max-md:hidden">Against</th></>}
+            {full && <th className="num">GD</th>}
+            <th className="num">Points</th>
+            {full && <th className="max-md:hidden">Last five</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const mine = r.squadId === mySquadId;
+            return (
+              <tr key={r.squadId} className={mine ? "bg-raised font-bold" : ""} aria-current={mine || undefined}>
+                <td className={`num !pr-0 font-display text-xl font-bold ${mine ? "text-turf" : ""}`}>{i + 1}</td>
+                <td className="!px-1"><Movement from={r.previousPosition} to={i + 1} /></td>
+                <td className="w-full max-w-0"><span className="flex items-center gap-3"><Crest name={r.username} size={full ? 32 : 26} /><span className="truncate">{r.username}</span></span></td>
+                <td className={`num text-dim ${full ? "max-sm:hidden" : ""}`}>{r.played}</td>
+                {full && <><td className="num text-dim max-sm:hidden">{r.won}</td><td className="num text-dim max-sm:hidden">{r.drawn}</td><td className="num text-dim max-sm:hidden">{r.lost}</td><td className="num text-dim max-md:hidden">{r.goalsFor}</td><td className="num text-dim max-md:hidden">{r.goalsAgainst}</td></>}
+                {full && <td className="num">{signed(gd(r))}</td>}
+                <td className="num font-display text-xl font-bold">{r.points}</td>
+                {full && <td className="whitespace-nowrap max-md:hidden"><Form form={r.form} /></td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

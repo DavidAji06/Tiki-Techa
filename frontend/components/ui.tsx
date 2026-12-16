@@ -1,102 +1,118 @@
 import Link from "next/link";
 import { ReactNode } from "react";
+import Icon from "@/components/Icon";
+import { formatChange } from "@/lib/api";
+import { Outcome } from "@/lib/match";
 
-/** Page title with an optional subtitle and right-hand slot (stats, actions). */
-export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children?: ReactNode }) {
+export function Page({ children }: { children: ReactNode }) {
+  return <div className="mx-auto w-full max-w-[84rem] px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">{children}</div>;
+}
+
+export function PageHeader({ title, children, aside }: { title: string; children?: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-6">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
       <div>
-        <h1 className="font-display text-3xl font-bold tracking-wide text-chalk">{title}</h1>
-        {subtitle && <p className="mt-1 font-mono text-sm text-chalk-dim">{subtitle}</p>}
+        <h1>{title}</h1>
+        {children && <p className="mt-2 max-w-[60ch] text-dim">{children}</p>}
       </div>
-      {children && <div className="flex flex-wrap items-end gap-8">{children}</div>}
+      {aside}
+    </header>
+  );
+}
+
+export function Panel({ title, action, children, className = "", flush = false }: { title?: string; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
+  return (
+    <section className={`panel min-w-0 ${className}`}>
+      {title && (
+        <div className="flex items-center justify-between gap-4 px-5 pb-3 pt-4">
+          <h2>{title}</h2>
+          {action}
+        </div>
+      )}
+      <div className={flush ? "" : title ? "px-5 pb-5" : "p-5"}>{children}</div>
+    </section>
+  );
+}
+
+/** Figures that belong together, in one strip rather than a card each. */
+export function Figures({ items }: { items: { label: string; value: ReactNode }[] }) {
+  return (
+    <dl className="flex flex-wrap gap-x-8 gap-y-3">
+      {items.map((i) => (
+        <div key={i.label} className="flex flex-col-reverse">
+          <dt className="text-sm text-dim">{i.label}</dt>
+          <dd className="font-display text-3xl font-bold leading-none">{i.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const OUTCOME = { W: ["Won", "bg-up text-ground"], D: ["Drew", "bg-level text-ground"], L: ["Lost", "bg-down text-ground"] } as const;
+
+export function OutcomeMark({ outcome }: { outcome: Outcome }) {
+  const [label, style] = OUTCOME[outcome];
+  return <span title={label} className={`inline-grid size-6 place-items-center rounded text-sm font-bold ${style}`}>{outcome}</span>;
+}
+
+export function Form({ form }: { form: string }) {
+  if (!form) return <span className="text-dim">None yet</span>;
+  return <span className="inline-flex gap-1">{[...form].map((o, i) => <OutcomeMark key={i} outcome={o as Outcome} />)}</span>;
+}
+
+export function Change({ value, className = "" }: { value: number; className?: string }) {
+  if (!value) return <span className={`text-dim ${className}`}>No change</span>;
+  return (
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap font-semibold ${value > 0 ? "text-up" : "text-down"} ${className}`}>
+      <Icon name={value > 0 ? "up" : "down"} size={11} />{formatChange(value)}
+    </span>
+  );
+}
+
+export function Movement({ from, to }: { from: number; to: number }) {
+  if (!from || from === to) return <span className="inline-block w-7 text-center text-dim" title="No movement today">=</span>;
+  const up = from > to;
+  return (
+    <span className={`inline-flex w-7 items-center justify-center gap-0.5 text-sm font-semibold ${up ? "text-up" : "text-down"}`} title={`${up ? "Up" : "Down"} ${Math.abs(from - to)} today`}>
+      <Icon name={up ? "up" : "down"} size={10} />{Math.abs(from - to)}
+    </span>
+  );
+}
+
+export function Kind({ league }: { league?: boolean }) {
+  return <span className={`whitespace-nowrap rounded px-2 py-0.5 text-sm font-semibold ${league ? "bg-raised text-turf" : "bg-raised text-dim"}`}>{league ? "League" : "Friendly"}</span>;
+}
+
+export function EmptyState({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-3 py-4">
+      <h3 className="text-2xl">{title}</h3>
+      <p className="max-w-[52ch] text-dim">{children}</p>
+      {action}
     </div>
   );
 }
 
-/** A single figure with a small label underneath, right-aligned like the squad budget. */
-export function Stat({ value, label, tone = "pulse" }: { value: ReactNode; label: string; tone?: "pulse" | "chalk" | "red" }) {
-  const color = tone === "pulse" ? "text-pulse" : tone === "red" ? "text-card-red" : "text-chalk";
+export function Skeleton() {
   return (
-    <div className="text-right">
-      <div className={`font-mono text-2xl ${color}`}>{value}</div>
-      <div className="font-mono text-xs text-chalk-dim">{label}</div>
-    </div>
+    <Page>
+      <div role="status" aria-label="Loading">
+        <div className="bone h-12 w-64" />
+        <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_22rem]">
+          <div className="bone h-80" />
+          <div className="bone h-80" />
+          <div className="bone h-40" />
+          <div className="bone h-40" />
+        </div>
+      </div>
+    </Page>
   );
 }
 
-export function SectionTitle({ children }: { children: ReactNode }) {
-  return <h2 className="font-display text-lg font-bold tracking-wide text-chalk">{children}</h2>;
-}
-
-/** Bordered panel used for grouped content. */
-export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`border border-pulse/30 bg-pitch-panel p-5 ${className}`}>{children}</div>;
-}
-
-/** Inline notice: "info" for hints, "warn" for things that block the user. */
-export function Notice({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "warn" }) {
-  const style = tone === "warn" ? "border-card-red/60 text-card-red" : "border-pulse/40 text-chalk-dim";
-  return <div className={`border-l-2 bg-pitch-panel px-4 py-3 font-mono text-sm ${style}`}>{children}</div>;
-}
-
-export function Tag({ children, tone = "dim" }: { children: ReactNode; tone?: "dim" | "pulse" | "red" }) {
-  const style =
-    tone === "pulse" ? "border-pulse text-pulse" : tone === "red" ? "border-card-red text-card-red" : "border-chalk-dim text-chalk-dim";
-  return <span className={`border px-1.5 py-0.5 font-mono text-xs ${style}`}>{children}</span>;
-}
-
-export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
+export function LeagueMissing() {
   return (
-    <label htmlFor={htmlFor} className="font-mono text-xs uppercase tracking-wider text-chalk-dim">
-      {children}
-    </label>
+    <EmptyState title="The league hasn't kicked off" action={<Link href="/matches" className="btn">Play a friendly</Link>}>
+      This server doesn&apos;t run a league yet. You can still play friendlies against any manager.
+    </EmptyState>
   );
-}
-
-/** Base for links styled as buttons (matches the global button rule in globals.css). */
-export const linkButtonBase = "inline-block rounded-[2px] px-4 py-2 font-mono font-semibold";
-
-/** A link that looks like the primary (teal) button. */
-export const primaryLink = `${linkButtonBase} bg-pulse text-pitch hover:opacity-90`;
-
-/** Secondary (outlined) button style, for actions next to a primary button. */
-export const secondaryButton =
-  "bg-transparent text-chalk-dim border border-chalk-dim hover:text-chalk hover:border-chalk transition-colors";
-
-/** Destructive (outlined red) button style, as used by Sell and Logout. */
-export const dangerButton =
-  "bg-transparent text-card-red border border-card-red hover:bg-card-red hover:text-pitch transition-colors";
-
-/** Full-width message for pages that need a login. */
-export function LoginPrompt({ title, action }: { title: string; action: string }) {
-  return (
-    <div className="mx-auto max-w-5xl px-6 py-16">
-      <h1 className="font-display text-3xl font-bold tracking-wide text-chalk">{title}</h1>
-      <p className="mt-3 font-mono text-sm text-chalk-dim">
-        <Link href="/login" className="text-pulse underline">Log in</Link> or{" "}
-        <Link href="/register" className="text-pulse underline">register</Link> to {action}.
-      </p>
-    </div>
-  );
-}
-
-/** For logged-in users who haven't created a squad yet. */
-export function NoSquadPrompt({ title, action }: { title: string; action: string }) {
-  return (
-    <div className="mx-auto max-w-5xl px-6 py-16">
-      <h1 className="font-display text-3xl font-bold tracking-wide text-chalk">{title}</h1>
-      <p className="mt-3 font-mono text-sm text-chalk-dim">
-        <Link href="/squad" className="text-pulse underline">Create your squad</Link> first to {action}.
-      </p>
-    </div>
-  );
-}
-
-export function LoadingText({ children }: { children: ReactNode }) {
-  return <p className="mx-auto max-w-5xl px-6 py-16 font-mono text-chalk-dim">{children}</p>;
-}
-
-export function ErrorText({ children }: { children: ReactNode }) {
-  return <p className="mx-auto max-w-5xl px-6 py-16 font-mono text-card-red">Error: {children}</p>;
 }

@@ -28,65 +28,37 @@ export default function LoginPage() {
       });
 
       if (!response.ok) {
-        throw new Error("Invalid username or password");
+        throw new Error("That username and password don't match. Check both and try again.");
       }
 
       const data = await response.json();
       login(data.token);
-      router.push("/squad");
+      router.push("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(err instanceof TypeError ? "The game server isn't answering. Try again in a moment." : (err as Error).message);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="mx-auto max-w-sm px-6 py-16">
-      <h1 className="font-display text-3xl font-bold tracking-wide text-chalk">Login</h1>
-      <p className="mt-2 font-mono text-sm text-chalk-dim">Access your squad and transfer market.</p>
-      {sessionExpired && (
-        <p className="mt-4 font-mono text-sm text-card-red">Your session has expired. Please log in again.</p>
-      )}
-
-      <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="username" className="font-mono text-xs uppercase tracking-wider text-chalk-dim">
-            Username
-          </label>
-          <input
-            id="username"
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-            className="w-full"
-          />
+    <div className="mx-auto max-w-md px-4 py-10 sm:py-16">
+      <h1>Log in</h1>
+      <p className="mt-3 text-dim">Back to your squad and your fixtures.</p>
+      {sessionExpired && <p role="alert" className="mt-4 text-level">You were logged out because your session ended. Log in again to carry on.</p>}
+      <form onSubmit={handleSubmit} className="mt-8 grid gap-5">
+        <div>
+          <label htmlFor="username" className="mb-1 block font-semibold">Username</label>
+          <input id="username" className="field" type="text" autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
         </div>
-
-        <div className="flex flex-col gap-1">
-          <label htmlFor="password" className="font-mono text-xs uppercase tracking-wider text-chalk-dim">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            className="w-full"
-          />
+        <div>
+          <label htmlFor="password" className="mb-1 block font-semibold">Password</label>
+          <input id="password" className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </div>
-
-        {error && <p className="font-mono text-sm text-card-red">{error}</p>}
-
-        <button type="submit" disabled={loading} className="mt-2 w-full">
-          {loading ? "Logging in..." : "Login"}
-        </button>
+        {error && <p role="alert" className="text-down">{error}</p>}
+        <button type="submit" className="btn" disabled={loading}>{loading ? "Logging in" : "Log in"}</button>
       </form>
-      <p className="mt-6 font-mono text-sm text-chalk-dim">
-        New here? <Link href="/register" className="text-pulse underline">Create an account</Link>
-      </p>
+      <p className="mt-6 text-dim">New here? <Link href="/register" className="link">Create an account</Link></p>
     </div>
   );
-}
+}

@@ -13,4 +13,6 @@ export interface Player {
   minutes: number;
   goalsScored: number;
   assists: number;
+  cleanSheets: number;
+  goalsConceded: number;
 }

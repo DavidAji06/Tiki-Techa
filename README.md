@@ -96,8 +96,10 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 
 **Frontend**
 - Functional coverage of every backend feature through Phase 5 (auth, player browsing/buying, squad management, lineup editing, match simulation)
-- A distinctive, restrained visual design (dark, "sports-data HUD" identity — Chakra Petch display type, IBM Plex Sans/Mono, a single teal accent colour) applied across every page and the shared nav bar
-- Shared navigation bar across all pages, with conditional Login/Register vs. Logout links based on auth state
+- One visual system across every page: forest green surfaces, a turf green accent, and Sofia Sans with its extra condensed cut for headings and scores
+- Dark and light themes, a fixed sidebar on desktop and a bottom bar on phones
+- Drag-and-drop pitch for picking the XI, a 3D player carousel on the market, and a match centre that plays each result out minute by minute. The effects (`components/fx`) are hand-written, with no animation library, and respect the reduced motion setting
+- **Demo club**: "Try the demo club" on the front page runs the whole interface in the browser with invented players (`lib/demo.ts`), with no backend needed
 - Guided home page (step-by-step progress from creating a squad to playing), player search/filter/sort with in-squad and affordability markers, squad page with live formation checks and price changes since purchase, opponent picker and AI match/benchmark on the matches page, match history, and a transfer history page
 - Backend URL configurable through `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8080`)
 
@@ -180,6 +182,16 @@ Visit `http://localhost:3000/players`.
 - [x] **Frontend for Phases 1–5** — functional coverage of auth, players, squad, and matches
 - [x] **Phase 6** — AI valuation model (trained, evaluated, served live) & heuristic AI manager (scouting, tactics, benchmarked win rate)
 - [ ] **Phase 7** — Further web usability polish
+
+## League API (frontend ready, backend to do)
+
+Each manager plays every other manager twice for points (home and away); all other matches are friendlies. The frontend shows the league as soon as these exist, and until then says it hasn't kicked off. Response types are in `frontend/types/league.ts`, and `frontend/lib/demo.ts` is a working example.
+
+- `GET /api/league/table`: rows sorted by points, goal difference, then goals scored
+- `GET /api/league/fixtures`: my home and away match against each manager, with the result if played
+- `POST /api/matches` also accepts `league: true` and `home: true|false`, once per pair and venue
+- `GET /api/players/price-movements?days=7`: net price change per player
+- `Match` gains `league` and `initiatedBySquadId`; `MatchEvent` gains `homeSide`
 
 ## Future Improvements
 

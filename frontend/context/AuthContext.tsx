@@ -2,11 +2,14 @@
 
 import { createContext, useCallback, useContext, useState, useSyncExternalStore, ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { isDemoToken } from "@/lib/demoToken";
 
 interface AuthContextType {
   token: string | null;
   /** username from the JWT's subject claim, or null when logged out */
   username: string | null;
+  /** true while exploring the demo club, which never talks to the backend */
+  demo: boolean;
   /** false until the token has been read from localStorage (always false during server render) */
   ready: boolean;
   /** true when the user was logged out because the backend rejected their token (e.g. it expired) */
@@ -18,6 +21,11 @@ interface AuthContextType {
    * logged out and sent to /login. The response is still returned so callers can stop what they were doing.
    */
   authFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  /**
+   * The same, but never logs out. For endpoints the backend may not have yet: Spring Security answers
+   * an unknown path with 401 (its error page needs a login too), which must not end the session.
+   */
+  probe: (input: string) => Promise<Response>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -69,6 +77,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const authFetch = useCallback(
     async (input: string, init: RequestInit = {}) => {
+      // the demo club runs entirely in the browser, so it works with no backend
+      if (isDemoToken(token)) return (await import("@/lib/demo")).demoFetch(input, init);
       const headers = new Headers(init.headers);
       if (token) headers.set("Authorization", `Bearer ${token}`);
       const response = await fetch(input, { ...init, headers });
@@ -83,9 +93,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [token, router]
   );
 
+  const probe = useCallback(
+    async (input: string) => {
+      if (isDemoToken(token)) return (await import("@/lib/demo")).demoFetch(input);
+      return fetch(input, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    },
+    [token]
+  );
+
   return (
     <AuthContext.Provider
-      value={{ token, username: usernameFromToken(token), ready: stored !== undefined, sessionExpired, login, logout, authFetch }}
+      value={{ token, username: usernameFromToken(token), demo: isDemoToken(token), ready: stored !== undefined, sessionExpired, login, logout, authFetch, probe }}
     >
       {children}
     </AuthContext.Provider>

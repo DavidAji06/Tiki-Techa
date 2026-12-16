@@ -1,93 +1,66 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import ClubGate from "@/components/ClubGate";
+import Shirt from "@/components/Shirt";
+import { EmptyState, Figures, Page, PageHeader, Panel, Skeleton } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { apiUrl, formatPrice } from "@/lib/api";
 import { getPositionLabel } from "@/lib/positions";
 import { Transaction } from "@/types/transaction";
-import { ErrorText, FieldLabel, LoadingText, LoginPrompt, PageHeader, Stat, Tag } from "@/components/ui";
-
-type TypeFilter = "" | "BUY" | "SELL";
 
 export default function TransfersPage() {
-  const { token, ready, authFetch } = useAuth();
-  // results remember which token they were loaded for, so a previous user's history is never shown
-  const [loaded, setLoaded] = useState<{ token: string; rows: Transaction[] | null; error: string | null } | null>(null);
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("");
+  return <ClubGate title="My transfers">{() => <Transfers />}</ClubGate>;
+}
+
+function Transfers() {
+  const { authFetch } = useAuth();
+  const [rows, setRows] = useState<Transaction[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [type, setType] = useState<"" | "BUY" | "SELL">("");
 
   useEffect(() => {
-    if (!token) return;
     let cancelled = false;
     authFetch(apiUrl("/api/transfers"))
-      .then(async (response) => {
-        if (cancelled || response.status === 401) return;
-        if (!response.ok) throw new Error("Failed to load transfers");
-        const rows: Transaction[] = await response.json();
-        if (!cancelled) setLoaded({ token, rows, error: null });
-      })
-      .catch((err) => {
-        if (!cancelled) setLoaded({ token, rows: null, error: err instanceof Error ? err.message : "Could not reach the server" });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, authFetch]);
+      .then((res) => { if (!res.ok) throw new Error(); return res.json(); })
+      .then((data: Transaction[]) => { if (!cancelled) { setRows([...data].sort((a, b) => b.timestamp.localeCompare(a.timestamp))); setFailed(false); } })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [authFetch, attempt]);
 
-  if (ready && !token) return <LoginPrompt title="Transfers" action="see your transfer history" />;
-  const current = loaded && loaded.token === token ? loaded : null;
-  if (!current) return <LoadingText>Loading transfers...</LoadingText>;
-  if (current.error || !current.rows) return <ErrorText>{current.error}</ErrorText>;
-
-  const rows = [...current.rows].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  const shown = typeFilter ? rows.filter((t) => t.type === typeFilter) : rows;
-  const spent = rows.filter((t) => t.type === "BUY").reduce((sum, t) => sum + Number(t.price), 0);
-  const received = rows.filter((t) => t.type === "SELL").reduce((sum, t) => sum + Number(t.price), 0);
+  if (failed) return <Page><h1 className="mb-6">My transfers</h1><Panel><EmptyState title="Your transfers couldn't be loaded" action={<button className="btn" onClick={() => setAttempt((a) => a + 1)}>Try again</button>}>The game server isn&apos;t answering.</EmptyState></Panel></Page>;
+  if (!rows) return <Skeleton />;
+  const total = (t: string) => rows.filter((r) => r.type === t).reduce((n, r) => n + Number(r.price), 0);
+  const shown = type ? rows.filter((r) => r.type === type) : rows;
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-6 py-12">
-      <PageHeader title="Transfers" subtitle={`${rows.length} transfers`}>
-        <Stat value={formatPrice(spent)} label="spent on signings" tone="chalk" />
-        <Stat value={formatPrice(received)} label="received from sales" />
-      </PageHeader>
-
-      <div className="mt-8 flex flex-col gap-1">
-        <FieldLabel htmlFor="type">Type</FieldLabel>
-        <select id="type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as TypeFilter)} className="w-40">
-          <option value="">All</option>
-          <option value="BUY">Buys</option>
-          <option value="SELL">Sales</option>
-        </select>
-      </div>
-
-      <table className="mt-6">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Type</th>
-            <th>Player</th>
-            <th>Club</th>
-            <th>Position</th>
-            <th>Price</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.length === 0 && (
-            <tr>
-              <td colSpan={6} className="py-6 text-center font-mono text-sm text-chalk-dim">No transfers yet.</td>
-            </tr>
-          )}
-          {shown.map((t) => (
-            <tr key={t.id}>
-              <td className="font-mono text-xs text-chalk-dim">{new Date(t.timestamp).toLocaleString()}</td>
-              <td><Tag tone={t.type === "BUY" ? "pulse" : "red"}>{t.type}</Tag></td>
-              <td className="text-chalk">{t.player.name}</td>
-              <td className="text-chalk-dim">{t.player.team.name}</td>
-              <td><Tag>{getPositionLabel(t.player.positionId)}</Tag></td>
-              <td className="font-mono text-chalk">{formatPrice(t.price)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Page>
+      <PageHeader title="My transfers" aside={<Figures items={[{ label: "Spent", value: formatPrice(total("BUY")) }, { label: "Received", value: formatPrice(total("SELL")) }]} />}>Every player you&apos;ve signed and sold, newest first.</PageHeader>
+      {rows.length ? (
+        <>
+          <div className="mb-4 flex gap-2" role="group" aria-label="Show">
+            {([["", "All"], ["BUY", "Signed"], ["SELL", "Sold"]] as const).map(([v, label]) => <button key={v} aria-pressed={type === v} className={`btn btn-small ${type === v ? "" : "btn-quiet"}`} onClick={() => setType(v)}>{label}</button>)}
+          </div>
+          <section className="panel overflow-hidden">
+            <table className="data">
+              <thead><tr><th>Player</th><th>Deal</th><th className="max-sm:hidden">Date</th><th className="num">Price</th></tr></thead>
+              <tbody>
+                {shown.map((t) => (
+                  <tr key={t.id}>
+                    <td className="w-1/2 max-w-0"><span className="flex items-center gap-3"><Shirt club={t.player.team.shortName} size={34} /><span className="min-w-0"><span className="block truncate font-semibold">{t.player.name}</span><span className="block truncate text-sm text-dim">{getPositionLabel(t.player.positionId)}, {t.player.team.name}</span></span></span></td>
+                    <td className={`font-semibold ${t.type === "SELL" ? "text-up" : ""}`}>{t.type === "BUY" ? "Signed" : "Sold"}</td>
+                    <td className="whitespace-nowrap text-dim max-sm:hidden">{new Date(t.timestamp).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td className="num font-display text-xl font-bold">{formatPrice(t.price)}</td>
+                  </tr>
+                ))}
+                {!shown.length && <tr><td colSpan={4} className="text-dim">You haven&apos;t {type === "SELL" ? "sold" : "signed"} anyone yet.</td></tr>}
+              </tbody>
+            </table>
+          </section>
+        </>
+      ) : <Panel><EmptyState title="No deals yet" action={<Link href="/players" className="btn">Open the market</Link>}>Your signings and sales will be listed here.</EmptyState></Panel>}
+    </Page>
   );
 }

@@ -2,294 +2,165 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Player } from "@/types/player";
-import { POSITION_IDS, SQUAD_LIMITS, SQUAD_SIZE, countByPosition, getPositionLabel } from "@/lib/positions";
-import { apiUrl, formatPrice } from "@/lib/api";
+import Shirt from "@/components/Shirt";
+import CylinderCarousel from "@/components/fx/CylinderCarousel";
+import { Change, EmptyState, Figures, Page, PageHeader, Panel, Skeleton } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
-import { useMySquad } from "@/lib/useMySquad";
-import { ErrorText, FieldLabel, LoadingText, Notice, PageHeader, Stat, Tag, secondaryButton } from "@/components/ui";
+import { useClub } from "@/context/ClubContext";
+import { apiUrl, formatPrice } from "@/lib/api";
+import { MAX_PER_TEAM, POSITION_IDS, SQUAD_LIMITS, SQUAD_SIZE, countByPosition, getPositionLabel } from "@/lib/positions";
+import { Player } from "@/types/player";
 
-const PLAYERS_PER_PAGE = 20;
+const PER_PAGE = 20;
+const SORTS = {
+  points: ["Most points", (a: Player, b: Player) => b.totalPoints - a.totalPoints],
+  dear: ["Highest price", (a: Player, b: Player) => b.nowCost - a.nowCost],
+  cheap: ["Lowest price", (a: Player, b: Player) => a.nowCost - b.nowCost],
+  name: ["Name", (a: Player, b: Player) => a.name.localeCompare(b.name)],
+} as const;
+type SortKey = keyof typeof SORTS;
+const EMPTY = { search: "", position: "", team: "", max: "", affordable: false, sort: "points" as SortKey };
 
-type SortKey = "points" | "costDesc" | "costAsc" | "name";
-
-const SORTS: Record<SortKey, { label: string; compare: (a: Player, b: Player) => number }> = {
-  points: { label: "Points (high–low)", compare: (a, b) => b.totalPoints - a.totalPoints },
-  costDesc: { label: "Price (high–low)", compare: (a, b) => b.nowCost - a.nowCost },
-  costAsc: { label: "Price (low–high)", compare: (a, b) => a.nowCost - b.nowCost },
-  name: { label: "Name (A–Z)", compare: (a, b) => a.name.localeCompare(b.name) },
-};
-
-export default function PlayersPage() {
-  const { token, authFetch } = useAuth();
-  const { result: squadResult, reload: reloadSquad } = useMySquad();
-
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [buyStatus, setBuyStatus] = useState<Record<number, string>>({});
-
-  const [search, setSearch] = useState("");
-  const [position, setPosition] = useState("");
-  const [teamId, setTeamId] = useState("");
-  const [maxCost, setMaxCost] = useState("");
-  const [affordableOnly, setAffordableOnly] = useState(false);
-  const [sort, setSort] = useState<SortKey>("points");
+export default function MarketPage() {
+  const { token, demo, ready, authFetch } = useAuth();
+  const { state, reload } = useClub();
+  const [players, setPlayers] = useState<Player[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [filters, setFilters] = useState(EMPTY);
+  const [page, setPage] = useState(1);
+  const [buying, setBuying] = useState<number | null>(null);
+  const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
   useEffect(() => {
-    async function fetchPlayers() {
-      try {
-        const response = await fetch(apiUrl("/api/players"));
-        if (!response.ok) {
-          throw new Error(`Backend responded with status ${response.status}`);
-        }
-        const data: Player[] = await response.json();
-        setPlayers(data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Unknown error occurred");
-      } finally {
-        setLoading(false);
-      }
-    }
+    if (!ready) return;
+    let cancelled = false;
+    // public endpoint: visitors can browse, so a plain fetch is enough outside the demo
+    (demo ? authFetch(apiUrl("/api/players")) : fetch(apiUrl("/api/players")))
+      .then((res) => { if (!res.ok) throw new Error(); return res.json(); })
+      .then((data) => { if (!cancelled) { setPlayers(data); setFailed(false); } })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [ready, demo, authFetch, attempt]);
 
-    fetchPlayers();
-  }, []);
+  const club = state.status === "ready" ? state.club : null;
+  const movements = club?.movements ?? null;
+  const set = (patch: Partial<typeof EMPTY>) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
 
-  const squad = squadResult?.data ?? null;
-  const ownedIds = useMemo(() => new Set(squad?.players.map((p) => p.player.id) ?? []), [squad]);
-  const budget = squad ? Number(squad.squad.budgetRemaining) : null;
-  const positionCounts = countByPosition(squad?.players.map((p) => p.player.positionId) ?? []);
+  const featured = useMemo(() => {
+    if (!players) return [];
+    const risers = movements ? players.filter((p) => (movements.get(p.id) ?? 0) > 0).sort((a, b) => movements.get(b.id)! - movements.get(a.id)! || b.totalPoints - a.totalPoints) : [];
+    return (risers.length >= 8 ? risers : [...players].sort(SORTS.points[1])).slice(0, 12);
+  }, [players, movements]);
+  const showingRisers = Boolean(movements && featured.length && movements.get(featured[0].id)! > 0);
 
-  const teams = useMemo(() => {
-    const byId = new Map<number, string>();
-    for (const p of players) byId.set(p.team.id, p.team.name);
-    return [...byId.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [players]);
+  const teams = useMemo(() => [...new Map(players?.map((p) => [p.team.id, p.team.name]))].sort((a, b) => a[1].localeCompare(b[1])), [players]);
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const max = maxCost === "" ? null : Number(maxCost);
-    return players
-      .filter((p) => !query || p.name.toLowerCase().includes(query))
-      .filter((p) => !position || p.positionId === Number(position))
-      .filter((p) => !teamId || p.team.id === Number(teamId))
-      .filter((p) => max === null || Number(p.nowCost) <= max)
-      .filter((p) => !affordableOnly || budget === null || Number(p.nowCost) <= budget)
-      .sort(SORTS[sort].compare);
-  }, [players, search, position, teamId, maxCost, affordableOnly, budget, sort]);
+  if (failed && !players) return <Page><h1 className="mb-6">Market</h1><Panel><EmptyState title="The market couldn't be loaded" action={<button className="btn" onClick={() => setAttempt((a) => a + 1)}>Try again</button>}>The game server isn&apos;t answering. Check that the backend is running.</EmptyState></Panel></Page>;
+  if (!players) return <Skeleton />;
 
-  // every filter change goes back to page 1
-  function onFilter<T>(setter: (value: T) => void) {
-    return (value: T) => {
-      setter(value);
-      setCurrentPage(1);
-    };
-  }
+  const owned = new Set(club?.players.map((p) => p.player.id));
+  const budget = club ? Number(club.squad.budgetRemaining) : null;
+  const counts = countByPosition(club?.players.map((p) => p.player.positionId) ?? []);
 
-  function clearFilters() {
-    setSearch("");
-    setPosition("");
-    setTeamId("");
-    setMaxCost("");
-    setAffordableOnly(false);
-    setCurrentPage(1);
-  }
+  /** Why this player can't be signed right now, or null if he can. */
+  const blocker = (p: Player): string | null => {
+    if (!club) return null;
+    if (club.players.length >= SQUAD_SIZE) return "Squad full";
+    if (counts[p.positionId] >= SQUAD_LIMITS[p.positionId]) return `No ${getPositionLabel(p.positionId)} space`;
+    if (club.players.filter((x) => x.player.team.id === p.team.id).length >= MAX_PER_TEAM) return `${MAX_PER_TEAM} from ${p.team.shortName}`;
+    if (Number(p.nowCost) > budget!) return "Over budget";
+    return null;
+  };
 
-  async function handleBuy(playerId: number) {
-    if (!token) {
-      setBuyStatus((prev) => ({ ...prev, [playerId]: "Log in to buy players" }));
-      return;
-    }
+  const query = filters.search.trim().toLowerCase();
+  const found = players.filter((p) =>
+    (!query || p.name.toLowerCase().includes(query)) && (!filters.position || p.positionId === Number(filters.position)) && (!filters.team || p.team.id === Number(filters.team)) &&
+    (!filters.max || Number(p.nowCost) <= Number(filters.max)) && (!filters.affordable || budget === null || Number(p.nowCost) <= budget)
+  ).sort(SORTS[filters.sort][1]);
+  const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
+  const current = Math.min(page, pages);
 
-    setBuyStatus((prev) => ({ ...prev, [playerId]: "Buying..." }));
-
+  async function buy(p: Player) {
+    setBuying(p.id);
+    setMessage(null);
     try {
-      const response = await authFetch(apiUrl("/api/transfers/buy"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ playerId }),
-      });
-      if (response.status === 401) return;
-
-      const message = await response.text();
-
-      if (!response.ok) {
-        setBuyStatus((prev) => ({ ...prev, [playerId]: message }));
-        return;
-      }
-
-      setBuyStatus((prev) => ({ ...prev, [playerId]: "Bought — added to bench" }));
-      await reloadSquad();
+      const res = await authFetch(apiUrl("/api/transfers/buy"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ playerId: p.id }) });
+      const reply = await res.text();
+      if (!res.ok) return setMessage({ text: reply || "The signing didn't go through. Try again.", bad: true });
+      await reload();
+      setMessage({ text: `${p.name} signed for ${formatPrice(p.nowCost)}. He's on your bench.` });
     } catch {
-      setBuyStatus((prev) => ({ ...prev, [playerId]: "Something went wrong" }));
+      setMessage({ text: "The game server isn't answering. Try again in a moment.", bad: true });
+    } finally {
+      setBuying(null);
     }
   }
 
-  if (loading) return <LoadingText>Loading players...</LoadingText>;
-  if (error) return <ErrorText>{error}</ErrorText>;
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PLAYERS_PER_PAGE));
-  const page = Math.min(currentPage, totalPages);
-  const startIndex = (page - 1) * PLAYERS_PER_PAGE;
-  const currentPlayers = filtered.slice(startIndex, startIndex + PLAYERS_PER_PAGE);
-  const squadFull = squad !== null && squad.players.length >= SQUAD_SIZE;
+  const action = (p: Player) => {
+    if (!token) return <Link href="/login" className="link whitespace-nowrap">Log in to sign</Link>;
+    if (owned.has(p.id)) return <span className="font-semibold text-up">In your squad</span>;
+    if (state.status === "noSquad") return <Link href="/" className="link whitespace-nowrap">Create a squad</Link>;
+    const why = blocker(p);
+    if (why) return <span className="whitespace-nowrap text-sm text-dim">{why}</span>;
+    return <button className="btn btn-small" disabled={buying !== null || !club} onClick={() => buy(p)} aria-label={`Sign ${p.name} for ${formatPrice(p.nowCost)}`}>{buying === p.id ? "Signing" : "Sign"}</button>;
+  };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-6 py-12">
-      <PageHeader
-        title="Players"
-        subtitle={`${filtered.length} of ${players.length} players shown`}
-      >
-        {squad && (
-          <>
-            <Stat value={`${squad.players.length}/${SQUAD_SIZE}`} label="in your squad" tone="chalk" />
-            <Stat value={formatPrice(budget ?? 0)} label="budget remaining" />
-          </>
-        )}
+    <Page>
+      <PageHeader title="Market" aside={club && <Figures items={[{ label: "To spend", value: formatPrice(budget!) }, ...POSITION_IDS.map((id) => ({ label: getPositionLabel(id), value: <span className={counts[id] >= SQUAD_LIMITS[id] ? "text-dim" : ""}>{counts[id]}/{SQUAD_LIMITS[id]}</span> }))]} />}>
+        Buy before a price rises, sell at today&apos;s price. You can own three players from any one club.
       </PageHeader>
 
-      {token && squadResult?.notFound && (
-        <div className="mt-6">
-          <Notice tone="warn">
-            You don&apos;t have a squad yet. <Link href="/squad" className="text-pulse underline">Create one</Link> before buying players.
-          </Notice>
-        </div>
-      )}
-      {!token && (
-        <div className="mt-6">
-          <Notice>
-            Browsing as a guest. <Link href="/login" className="text-pulse underline">Log in</Link> to buy players.
-          </Notice>
-        </div>
-      )}
-
-      {squad && (
-        <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-xs text-chalk-dim">
-          <span>Squad needs:</span>
-          {POSITION_IDS.map((id) => (
-            <Tag key={id} tone={positionCounts[id] >= SQUAD_LIMITS[id] ? "pulse" : "dim"}>
-              {getPositionLabel(id)} {positionCounts[id]}/{SQUAD_LIMITS[id]}
-            </Tag>
-          ))}
-          <span>· max 3 per club · new signings join the bench</span>
-        </div>
+      {featured.length >= 8 && (
+        <section className="mb-6" aria-labelledby="featured">
+          <h2 id="featured" className="text-center">{showingRisers ? "Biggest risers this week" : "Top of the points chart"}</h2>
+          <CylinderCarousel items={featured} itemKey={(p) => p.id} label={showingRisers ? "Biggest risers this week" : "Players with the most points"} width={236} height={300} render={(p, front) => (
+            <article className={`flex h-full flex-col items-center rounded-[10px] border bg-surface p-4 text-center ${front ? "border-turf" : "border-line"}`}>
+              <Shirt club={p.team.shortName} size={92} />
+              <h3 className="mt-3 line-clamp-2 text-2xl">{p.name}</h3>
+              <p className="text-sm text-dim">{getPositionLabel(p.positionId)}, {p.team.name}</p>
+              <p className="mt-2 flex items-baseline gap-2"><span className="font-display text-3xl font-bold">{formatPrice(p.nowCost)}</span>{showingRisers ? <Change value={movements!.get(p.id)!} /> : <span className="text-dim">{p.totalPoints} pts</span>}</p>
+              <div className="mt-auto flex min-h-9 items-center">{action(p)}</div>
+            </article>
+          )} />
+        </section>
       )}
 
-      <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-6">
-        <div className="col-span-2 flex flex-col gap-1">
-          <FieldLabel htmlFor="search">Search</FieldLabel>
-          <input id="search" type="text" placeholder="Player name" value={search}
-            onChange={(e) => onFilter(setSearch)(e.target.value)} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <FieldLabel htmlFor="position">Position</FieldLabel>
-          <select id="position" value={position} onChange={(e) => onFilter(setPosition)(e.target.value)}>
-            <option value="">All</option>
-            {POSITION_IDS.map((id) => (
-              <option key={id} value={id}>{getPositionLabel(id)}</option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <FieldLabel htmlFor="team">Club</FieldLabel>
-          <select id="team" value={teamId} onChange={(e) => onFilter(setTeamId)(e.target.value)}>
-            <option value="">All</option>
-            {teams.map(([id, name]) => (
-              <option key={id} value={id}>{name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <FieldLabel htmlFor="maxCost">Max price (£m)</FieldLabel>
-          <input id="maxCost" type="number" min="0" step="0.5" placeholder="Any" value={maxCost}
-            onChange={(e) => onFilter(setMaxCost)(e.target.value)} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <FieldLabel htmlFor="sort">Sort</FieldLabel>
-          <select id="sort" value={sort} onChange={(e) => onFilter(setSort)(e.target.value as SortKey)}>
-            {(Object.keys(SORTS) as SortKey[]).map((key) => (
-              <option key={key} value={key}>{SORTS[key].label}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-6 font-mono text-xs text-chalk-dim">
-        {squad && (
-          <label className="flex items-center gap-2">
-            <input type="checkbox" className="accent-pulse" checked={affordableOnly}
-              onChange={(e) => onFilter(setAffordableOnly)(e.target.checked)} />
-            Only players I can afford
-          </label>
-        )}
-        <button onClick={clearFilters} className={`${secondaryButton} px-3 py-1 text-xs`}>Clear filters</button>
+      <p role="status" className={message ? `panel sticky top-2 z-20 mb-4 px-5 py-3 font-semibold ${message.bad ? "text-down" : "text-up"}` : "sr-only"}>{message?.text}</p>
+
+      <form className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-[2fr_1fr_1.3fr_1fr_1.2fr]" onSubmit={(e) => e.preventDefault()} role="search">
+        <label className="col-span-2 text-sm text-dim md:col-span-1">Find a player<input className="field mt-1 text-base" type="search" placeholder="Name" value={filters.search} onChange={(e) => set({ search: e.target.value })} /></label>
+        <label className="text-sm text-dim">Position<select className="field mt-1 text-base" value={filters.position} onChange={(e) => set({ position: e.target.value })}><option value="">All</option>{POSITION_IDS.map((id) => <option key={id} value={id}>{getPositionLabel(id)}</option>)}</select></label>
+        <label className="text-sm text-dim">Club<select className="field mt-1 text-base" value={filters.team} onChange={(e) => set({ team: e.target.value })}><option value="">All</option>{teams.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label className="text-sm text-dim">Most you&apos;ll pay (£m)<input className="field mt-1 text-base" type="number" min="0" step="0.5" placeholder="Any" value={filters.max} onChange={(e) => set({ max: e.target.value })} /></label>
+        <label className="text-sm text-dim">Order by<select className="field mt-1 text-base" value={filters.sort} onChange={(e) => set({ sort: e.target.value as SortKey })}>{(Object.keys(SORTS) as SortKey[]).map((k) => <option key={k} value={k}>{SORTS[k][0]}</option>)}</select></label>
+      </form>
+      <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <span className="text-dim">{found.length} {found.length === 1 ? "player" : "players"}</span>
+        {club && <label className="flex min-h-9 items-center gap-2"><input type="checkbox" className="size-4 accent-turf" checked={filters.affordable} onChange={(e) => set({ affordable: e.target.checked })} />Only players I can afford</label>}
+        <button className="link" onClick={() => set(EMPTY)}>Clear filters</button>
       </div>
 
-      <table className="mt-6">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Club</th>
-            <th>Position</th>
-            <th>Price</th>
-            <th>Points</th>
-            <th>Goals</th>
-            <th>Assists</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {currentPlayers.length === 0 && (
-            <tr>
-              <td colSpan={8} className="py-6 text-center font-mono text-sm text-chalk-dim">No players match these filters.</td>
-            </tr>
-          )}
-          {currentPlayers.map((player) => {
-            const owned = ownedIds.has(player.id);
-            const tooExpensive = budget !== null && Number(player.nowCost) > budget;
-            return (
-              <tr key={player.id}>
-                <td className="text-chalk">{player.name}</td>
-                <td className="text-chalk-dim">{player.team.name}</td>
-                <td><Tag>{getPositionLabel(player.positionId)}</Tag></td>
-                <td className="font-mono text-pulse">{formatPrice(player.nowCost)}</td>
-                <td className="font-mono text-chalk-dim">{player.totalPoints}</td>
-                <td className="font-mono text-chalk-dim">{player.goalsScored}</td>
-                <td className="font-mono text-chalk-dim">{player.assists}</td>
-                <td className="text-right">
-                  {owned ? (
-                    <Tag tone="pulse">In squad</Tag>
-                  ) : (
-                    <button
-                      onClick={() => handleBuy(player.id)}
-                      disabled={Boolean(token) && (squadFull || tooExpensive || squadResult?.notFound)}
-                      title={squadFull ? "Your squad is full" : tooExpensive ? "Not enough budget" : undefined}
-                      className="px-3 py-1 text-xs"
-                    >
-                      Buy
-                    </button>
-                  )}
-                  {buyStatus[player.id] && (
-                    <div className="mt-1 font-mono text-xs text-chalk-dim">{buyStatus[player.id]}</div>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-
-      <div className="mt-6 flex items-center gap-4">
-        <button onClick={() => setCurrentPage(Math.max(1, page - 1))} disabled={page === 1}>
-          Prev
-        </button>
-        <span className="font-mono text-sm text-chalk-dim">
-          Page {page} / {totalPages}
-        </span>
-        <button onClick={() => setCurrentPage(Math.min(totalPages, page + 1))} disabled={page === totalPages}>
-          Next
-        </button>
-      </div>
-    </div>
+      <section className="panel overflow-hidden">
+        {found.length ? (
+          <table className="data">
+            <thead><tr><th>Player</th><th className="num">Price</th>{movements && <th className="max-md:hidden">This week</th>}<th className="num max-sm:hidden">Points</th><th className="num max-md:hidden">Goals</th><th className="num max-md:hidden">Assists</th><th><span className="sr-only">Action</span></th></tr></thead>
+            <tbody>
+              {found.slice((current - 1) * PER_PAGE, current * PER_PAGE).map((p) => (
+                <tr key={p.id}>
+                  <td className="w-full max-w-0"><span className="flex items-center gap-3"><Shirt club={p.team.shortName} size={34} /><span className="min-w-0"><span className="block truncate font-semibold">{p.name}</span><span className="block truncate text-sm text-dim">{getPositionLabel(p.positionId)}, {p.team.name}</span></span></span></td>
+                  <td className="num font-display text-xl font-bold">{formatPrice(p.nowCost)}</td>
+                  {movements && <td className="max-md:hidden">{movements.get(p.id) ? <Change value={movements.get(p.id)!} /> : null}</td>}
+                  <td className="num max-sm:hidden">{p.totalPoints}</td><td className="num text-dim max-md:hidden">{p.goalsScored}</td><td className="num text-dim max-md:hidden">{p.assists}</td>
+                  <td className="num">{action(p)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <div className="p-5"><EmptyState title="Nobody matches" action={<button className="btn btn-quiet" onClick={() => set(EMPTY)}>Clear filters</button>}>Try a higher price or another position.</EmptyState></div>}
+      </section>
+      {pages > 1 && <div className="mt-4 flex items-center justify-center gap-4"><button className="btn btn-quiet btn-small" disabled={current === 1} onClick={() => setPage(current - 1)}>Previous</button><span className="text-dim">Page {current} of {pages}</span><button className="btn btn-quiet btn-small" disabled={current === pages} onClick={() => setPage(current + 1)}>Next</button></div>}
+    </Page>
   );
 }

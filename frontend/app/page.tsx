@@ -1,106 +1,230 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import ClubGate, { CreateSquad } from "@/components/ClubGate";
+import Crest from "@/components/Crest";
+import Icon from "@/components/Icon";
+import LeagueTable, { signed } from "@/components/LeagueTable";
+import { Pitch, PlayerToken } from "@/components/Pitch";
+import Results from "@/components/Results";
+import { useMomentum } from "@/components/fx/useMomentum";
+import { Change, EmptyState, Figures, Form, LeagueMissing, Page, Panel } from "@/components/ui";
+import { usePlay } from "@/components/usePlay";
 import { useAuth } from "@/context/AuthContext";
-import { useMySquad } from "@/lib/useMySquad";
-import { apiUrl, formatPrice } from "@/lib/api";
-import { SQUAD_SIZE, startingXIProblem } from "@/lib/positions";
-import { Panel, SectionTitle, Stat, linkButtonBase, primaryLink, secondaryButton } from "@/components/ui";
-
-type Health = { api: "UP" | "DOWN"; database: string } | null;
-
-const STEPS = [
-  { title: "Create a squad", body: "Every manager starts with £100m.", href: "/squad" },
-  { title: "Buy 15 players", body: "2 GK, 5 DEF, 5 MID, 3 FWD — max 3 from one club.", href: "/players" },
-  { title: "Pick your XI", body: "1 GK, 3–5 DEF, 2–5 MID, 1–3 FWD.", href: "/squad" },
-  { title: "Play matches", body: "Challenge another manager or the AI.", href: "/matches" },
-];
+import { Club, useClub } from "@/context/ClubContext";
+import { formatPrice } from "@/lib/api";
+import { DEMO_TOKEN } from "@/lib/demoToken";
+import { dailyMarketAvailable, fromMySide, startedByMe, streak } from "@/lib/match";
+import { milestones } from "@/lib/milestones";
+import { SQUAD_SIZE, formation, startingXIProblem } from "@/lib/positions";
+import { Player } from "@/types/player";
 
 export default function Home() {
-  const { token, username, ready } = useAuth();
-  const { result } = useMySquad();
-  const [health, setHealth] = useState<Health>(null);
-
-  useEffect(() => {
-    fetch(apiUrl("/api/health"))
-      .then((res) => res.json())
-      .then((data) => setHealth({ api: "UP", database: data.database ?? "UNKNOWN" }))
-      .catch(() => setHealth({ api: "DOWN", database: "UNKNOWN" }));
-  }, []);
-
-  const squad = result?.data;
-  const players = squad?.players ?? [];
-  const starters = players.filter((p) => p.starting).map((p) => p.player.positionId);
-  const xiReady = squad ? startingXIProblem(starters) === null : false;
-
-  // which step the user is on: 0 = no squad, 1 = buying, 2 = picking XI, 3 = ready to play
-  const step = !squad ? 0 : players.length < SQUAD_SIZE ? 1 : !xiReady ? 2 : 3;
-
+  const { token, ready } = useAuth();
+  const { state } = useClub();
+  if (ready && !token) return <Landing />;
+  if (state.status === "noSquad") return <Setup club={null} />;
   return (
-    <div className="mx-auto w-full max-w-5xl px-6 py-12">
-      <div className="flex flex-wrap items-end justify-between gap-6">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-wider text-pulse">Fantasy football · tactical simulation</p>
-          <h1 className="mt-2 font-display text-4xl font-bold tracking-wide text-chalk">
-            {ready && token && username ? `Welcome back, ${username}` : "Build a squad. Play the market."}
-          </h1>
-          <p className="mt-2 max-w-xl font-mono text-sm text-chalk-dim">
-            Real Premier League players, a live transfer market, and simulated matches that move prices.
-          </p>
+    <ClubGate title="Your club">
+      {(club) => {
+        const xiReady = startingXIProblem(club.players.filter((p) => p.starting).map((p) => p.player.positionId)) === null;
+        return xiReady ? <Hub club={club} /> : <Setup club={club} />;
+      }}
+    </ClubGate>
+  );
+}
+
+// An example XI for the front page. Positions and club colours only: no real players are implied.
+const EXAMPLE: Player[] = ([[4, "ARS", "Striker"], [4, "NEW", "Striker"], [3, "LIV", "Winger"], [3, "CHE", "Playmaker"], [3, "WOL", "Anchor"], [3, "MCI", "Winger"],
+  [2, "TOT", "Fullback"], [2, "AVL", "Stopper"], [2, "BHA", "Sweeper"], [2, "MUN", "Fullback"], [1, "FUL", "Keeper"]] as const).map(([positionId, shortName, name], i) => ({
+  id: i + 1, name, positionId, team: { id: i, name: shortName, shortName }, totalPoints: 0, nowCost: 0, selectedByPercent: 0, minutes: 0, goalsScored: 0, assists: 0, cleanSheets: 0, goalsConceded: 0,
+}));
+
+function Landing() {
+  const { login } = useAuth();
+  const router = useRouter();
+  const momentum = useMomentum<number>();
+  return (
+    <div className="mx-auto grid max-w-[84rem] items-center gap-10 px-4 pb-16 pt-6 sm:px-8 lg:min-h-[calc(100dvh-5rem)] lg:grid-cols-[1fr_1.05fr]">
+      <div>
+        <h1 className="!text-[clamp(3.5rem,8.5vw,7.5rem)] !font-extrabold !leading-[0.86]">Fantasy football you actually play</h1>
+        <p className="mt-6 max-w-[46ch] text-lg text-dim">
+          Spend £100m on real Premier League players. Pick your XI, play every other manager home and away, and trade as prices move.
+        </p>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Link href="/register" className="btn">Start a club</Link>
+          <button className="btn btn-quiet" onClick={() => { login(DEMO_TOKEN); router.push("/"); }}>Try the demo club</button>
         </div>
-        {squad && (
-          <div className="flex gap-8">
-            <Stat value={`#${squad.squad.id}`} label="squad id" tone="chalk" />
-            <Stat value={formatPrice(squad.squad.budgetRemaining)} label="budget" />
-            <Stat value={`${players.length}/${SQUAD_SIZE}`} label="players" tone="chalk" />
-          </div>
-        )}
       </div>
-
-      {ready && !token && (
-        <div className="mt-8 flex gap-4">
-          <Link href="/register" className={primaryLink}>Register</Link>
-          <Link href="/login" className={`${secondaryButton} ${linkButtonBase}`}>Login</Link>
-        </div>
-      )}
-
-      <div className="mt-12">
-        <SectionTitle>{token ? "Your progress" : "How it works"}</SectionTitle>
-        <ol className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map((s, i) => {
-            const done = token && i < step;
-            const current = token && i === step;
-            return (
-              <li key={s.title}>
-                <Link href={s.href} className="block h-full">
-                  <Panel className={`h-full transition-colors hover:border-pulse ${current ? "border-pulse" : ""}`}>
-                    <div className="flex items-center justify-between font-mono text-xs">
-                      <span className={current ? "text-pulse" : "text-chalk-dim"}>STEP {i + 1}</span>
-                      {done && <span className="text-pulse">✓ done</span>}
-                      {current && <span className="text-pulse">next →</span>}
-                    </div>
-                    <div className="mt-2 font-display text-lg font-bold text-chalk">{s.title}</div>
-                    <p className="mt-1 font-mono text-xs text-chalk-dim">{s.body}</p>
-                  </Panel>
-                </Link>
-              </li>
-            );
-          })}
-        </ol>
+      <div>
+        <Pitch players={EXAMPLE} className="h-[34rem]" token={(p) => <PlayerToken player={p} momentum={momentum} size={54} />} />
+        <p className="mt-3 text-sm text-dim">Go on, knock them about.</p>
       </div>
-
-      <p className="mt-16 font-mono text-xs text-chalk-dim">
-        {health === null ? (
-          "Checking services..."
-        ) : (
-          <>
-            API <span className={health.api === "UP" ? "text-pulse" : "text-card-red"}>{health.api}</span>
-            {" · "}DB{" "}
-            <span className={health.database === "CONNECTED" ? "text-pulse" : "text-card-red"}>{health.database}</span>
-          </>
-        )}
-      </p>
     </div>
   );
+}
+
+function Setup({ club }: { club: Club | null }) {
+  const count = club?.players.length ?? 0;
+  const step = !club ? 0 : count < SQUAD_SIZE ? 1 : 2;
+  const steps = [
+    { title: "Create your squad", body: "You start with £100m.", action: <CreateSquad /> },
+    { title: "Sign 15 players", body: `Two keepers, five defenders, five midfielders and three forwards, with no more than three from one club.${club ? ` You have ${count}.` : ""}`, action: <Link href="/players" className="btn">Open the market</Link> },
+    { title: "Pick your starting XI", body: "One keeper, three to five defenders, two to five midfielders and one to three forwards.", action: <Link href="/squad" className="btn">Pick my XI</Link> },
+    { title: "Play your first match", body: "Your first match each day also moves your starters' prices.", action: null },
+  ];
+  return (
+    <Page>
+      <h1 className="mb-8">{count ? "Finish building your club" : "Build your club"}</h1>
+      <ol className="panel max-w-3xl">
+        {steps.map((s, i) => (
+          <li key={s.title} aria-current={i === step ? "step" : undefined} className={`flex gap-5 p-5 ${i ? "border-t border-line" : ""} ${i > step ? "text-dim" : ""}`}>
+            <span className={`grid size-10 shrink-0 place-items-center rounded-full font-display text-2xl font-bold ${i < step ? "bg-up text-ground" : i === step ? "bg-turf text-on-turf" : "bg-raised"}`}>
+              {i < step ? <Icon name="check" size={16} /> : i + 1}
+            </span>
+            <div>
+              <h2>{s.title}</h2>
+              <p className="mt-1 max-w-[54ch] text-dim">{s.body}</p>
+              {i === step && <div className="mt-4">{s.action}</div>}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Page>
+  );
+}
+
+/** Newest match id this manager has been told about. On a first visit, anything over a day old counts as seen. */
+function lastSeen(key: string, club: Club) {
+  const old = club.matches.filter((m) => Date.now() - new Date(m.playedAt).getTime() > 24 * 3600e3).map((m) => m.id);
+  try { return Number(localStorage.getItem(key) ?? Math.max(0, ...old)); } catch { return Infinity; }
+}
+
+function Hub({ club }: { club: Club }) {
+  const { username } = useAuth();
+  const { play, playing, error } = usePlay(club);
+  const momentum = useMomentum<number>();
+  const seenKey = `seen-match-${username}`;
+  const [seen, setSeen] = useState(() => lastSeen(seenKey, club));
+
+  const me = club.squad.id;
+  const starters = club.players.filter((p) => p.starting).map((p) => p.player);
+  const results = club.matches.map((m) => fromMySide(m, me));
+  const run = streak(results.map((r) => r.outcome));
+  const row = club.league?.table.find((r) => r.squadId === me);
+  const position = club.league ? club.league.table.findIndex((r) => r.squadId === me) + 1 : 0;
+  const next = club.league?.fixtures.find((f) => !f.match && f.opponentReady);
+  const ai = club.squads.find((s) => s.ai && s.readyToPlay);
+  const opponent = next ? { squadId: next.opponentSquadId, username: next.opponentUsername } : ai ? { squadId: ai.id, username: ai.username, ai: true } : null;
+  const theirRow = club.league?.table.findIndex((r) => r.squadId === opponent?.squadId) ?? -1;
+  const marketOpen = dailyMarketAvailable(club.matches, me, club.squads);
+  const away = club.matches.filter((m) => m.id > seen && !startedByMe(m, me, club.squads));
+  const value = club.players.reduce((n, p) => n + Number(p.player.nowCost), 0);
+  const weekly = club.movements && club.players.reduce((n, p) => n + (club.movements!.get(p.player.id) ?? 0), 0);
+  const movers = [...club.players].map((p) => ({ ...p, change: club.movements ? club.movements.get(p.player.id) ?? 0 : Number(p.player.nowCost) - Number(p.purchasePrice) }))
+    .filter((p) => p.change).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 5);
+  const goals = milestones(club);
+
+  function dismiss() {
+    const newest = Math.max(...club.matches.map((m) => m.id));
+    try { localStorage.setItem(seenKey, String(newest)); } catch { /* shows again next time */ }
+    setSeen(newest);
+  }
+
+  return (
+    <Page>
+      {away.length > 0 && (
+        <section className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[10px] bg-raised px-5 py-4" aria-label="While you were away">
+          <p className="min-w-0 flex-1 basis-72">
+            <strong className="block font-display text-2xl leading-tight">
+              {(() => { const r = fromMySide(away[0], me); return `${r.opponent.user.username} played you while you were away. You ${{ W: "won", D: "drew", L: "lost" }[r.outcome]} ${r.mine}–${r.theirs}.`; })()}
+            </strong>
+            {away.length > 1 && <span className="text-dim">{away.length - 1} more {away.length === 2 ? "result" : "results"} below.</span>}
+          </p>
+          <Link href={`/matches/${away[0].id}`} onClick={dismiss} className="btn btn-small">Watch replay</Link>
+          <button onClick={dismiss} className="btn btn-quiet btn-small">Dismiss</button>
+        </section>
+      )}
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
+        <section className="panel grid min-w-0 overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div className="flex min-w-0 flex-col p-5 sm:p-7">
+            {opponent ? (
+              <>
+                <p className="font-semibold text-dim">{next ? `Next league match, ${next.home ? "at home" : "away"}` : club.league ? "All league matches played" : "Ready for a friendly"}</p>
+                <div className="mt-5 grid gap-5">
+                  <Crest name={opponent.username} size={104} />
+                  <div className="min-w-0">
+                    <h1 className={`break-words !font-extrabold !leading-[0.95] ${opponent.username.length > 12 ? "!text-[clamp(2.25rem,3.4vw,3rem)]" : "!text-[clamp(3rem,4.6vw,4.25rem)]"}`}>{opponent.username}</h1>
+                    <p className="mt-2 text-dim">
+                      {theirRow >= 0 && position ? `They're ${ordinal(theirRow + 1)}, you're ${ordinal(position)}` : opponent.ai ? "Scouts your weaker side and adapts" : "Manager"}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-auto pt-8">
+                  <button className="btn w-full !min-h-14 text-lg" disabled={playing} onClick={(e) => play(e, opponent, next ? { league: true, home: next.home } : {})}>
+                    <Icon name="play" size={16} />{next ? "Play league match" : "Play friendly"}
+                  </button>
+                  <p className="mt-3 text-sm text-dim">{marketOpen ? "This is your first match today, so it moves your starters' prices." : "Today's price change is done. More matches won't move prices until tomorrow."}</p>
+                  {error && <p role="alert" className="mt-3 text-down">{error}</p>}
+                </div>
+              </>
+            ) : (
+              <EmptyState title="Nobody to play yet" action={<Link className="btn" href="/matches">See managers</Link>}>No other manager has a full starting XI.</EmptyState>
+            )}
+          </div>
+          <div className="min-w-0 border-line max-md:border-t md:border-l">
+            <Pitch players={starters} className="h-[27rem] !rounded-none" token={(p) => <PlayerToken player={p} momentum={momentum} size={42} />} />
+            <div className="flex items-center justify-between gap-4 px-5 py-3"><span className="font-semibold">Your XI, {formation(starters.map((p) => p.positionId))}</span><Link href="/squad" className="link">Change lineup</Link></div>
+          </div>
+        </section>
+
+        <Panel title="League" flush className="xl:row-span-2" action={club.league && <Link href="/league" className="link">Full table</Link>}>
+          {club.league ? (
+            <>
+              <LeagueTable rows={club.league.table} mySquadId={me} />
+              <div className="border-t border-line p-5">
+                <p className="mb-2 text-sm text-dim">{club.league.fixtures.filter((f) => f.match).length} of {club.league.fixtures.length} matches played</p>
+                <div className="flex gap-1" aria-hidden="true">{club.league.fixtures.map((f, i, all) => <span key={i} className={`h-2 flex-1 rounded-sm ${i < all.filter((x) => x.match).length ? "bg-turf" : "bg-raised"}`} />)}</div>
+              </div>
+            </>
+          ) : <div className="px-5 pb-5"><LeagueMissing /></div>}
+        </Panel>
+
+        <div className="panel flex flex-wrap items-center justify-between gap-x-10 gap-y-4 px-5 py-4 sm:px-7">
+          <Figures items={[
+            ...(row ? [{ label: "Position", value: ordinal(position) }, { label: "Points", value: row.points }, { label: "Goal difference", value: signed(row.goalsFor - row.goalsAgainst) }] : []),
+            ...(run > 1 ? [{ label: "Wins in a row", value: run }] : []),
+            { label: "Squad value", value: formatPrice(value) },
+            { label: "To spend", value: formatPrice(club.squad.budgetRemaining) },
+          ]} />
+          <div><p className="mb-1 text-sm text-dim">Last five</p><Form form={results.slice(0, 5).map((r) => r.outcome).reverse().join("")} /></div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr]">
+        <Panel title="Results" flush action={<Link href="/matches" className="link">All matches</Link>}>
+          {club.matches.length ? <Results matches={club.matches.slice(0, 5)} mySquadId={me} /> : <p className="px-5 pb-5 text-dim">No matches yet. Your results will appear here.</p>}
+        </Panel>
+        <Panel title="Your movers" action={weekly !== null && <Change value={weekly} />}>
+          <p className="mb-2 text-sm text-dim">{club.movements ? "Price changes over seven days" : "Price change since you signed them"}</p>
+          {movers.length ? (
+            <ul>{movers.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 border-t border-line py-2.5"><span className="min-w-0 truncate font-semibold">{p.player.name}</span><span className="flex shrink-0 items-center gap-4"><span className="text-dim">{formatPrice(p.player.nowCost)}</span><Change value={p.change} /></span></li>)}</ul>
+          ) : <p className="text-dim">None of your players&apos; prices have moved yet.</p>}
+        </Panel>
+        <Panel title="Milestones" action={<span className="text-dim">{goals.filter((g) => g.done).length} of {goals.length}</span>} className="lg:max-xl:col-span-2">
+          <ul className="grid gap-x-6 sm:max-xl:grid-cols-2">
+            {goals.map((g) => <li key={g.label} className={`flex items-center gap-3 py-1.5 ${g.done ? "" : "text-dim"}`}><span className={`grid size-5 shrink-0 place-items-center rounded-full ${g.done ? "bg-turf text-on-turf" : "border border-chalk"}`}>{g.done && <Icon name="check" size={10} />}</span>{g.label}<span className="sr-only">{g.done ? "(done)" : "(not yet)"}</span></li>)}
+          </ul>
+        </Panel>
+      </div>
+    </Page>
+  );
+}
+
+function ordinal(n: number) {
+  const tail = n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+  return `${n}${tail}`;
 }

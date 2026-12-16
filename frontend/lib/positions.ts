@@ -50,3 +50,20 @@ export function formation(positionIds: number[]): string {
   const counts = countByPosition(positionIds);
   return `${counts[2]}-${counts[3]}-${counts[4]}`;
 }
+
+/** Whether an incomplete XI could still grow into a legal one: no position is over its limit. */
+export function withinXILimits(positionIds: number[]): boolean {
+  const counts = countByPosition(positionIds);
+  return positionIds.length <= 11 && POSITION_IDS.every((id) => counts[id] <= XI_RULES[id].max);
+}
+
+/** The highest-scoring legal XI from the given players, or as close as the squad allows. */
+export function bestXI<T extends { positionId: number; totalPoints: number }>(players: T[]): T[] {
+  const ranked = [...players].sort((a, b) => b.totalPoints - a.totalPoints);
+  const picked = POSITION_IDS.flatMap((id) => ranked.filter((p) => p.positionId === id).slice(0, XI_RULES[id].min));
+  for (const p of ranked) {
+    if (picked.length >= 11) break;
+    if (!picked.includes(p) && withinXILimits([...picked, p].map((x) => x.positionId))) picked.push(p);
+  }
+  return picked;
+}

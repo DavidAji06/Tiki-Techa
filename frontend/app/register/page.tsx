@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Crest from "@/components/Crest";
 import { useAuth } from "@/context/AuthContext";
 import { apiUrl } from "@/lib/api";
 
@@ -42,63 +43,34 @@ export default function RegisterPage() {
         return;
       }
       login((await loginResponse.json()).token);
-      router.push("/squad");
+      router.push("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(err instanceof TypeError ? "The game server isn't answering. Try again in a moment." : (err as Error).message);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="mx-auto max-w-sm px-6 py-16">
-      <h1 className="font-display text-3xl font-bold tracking-wide text-chalk">Register</h1>
-      <p className="mt-2 font-mono text-sm text-chalk-dim">Create an account to build a squad.</p>
-
-      <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="username" className="font-mono text-xs uppercase tracking-wider text-chalk-dim">
-            Username
-          </label>
-          <input
-            id="username"
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-            minLength={3}
-            maxLength={30}
-            pattern="[A-Za-z0-9_.\-]+"
-            className="w-full"
-          />
-          <span className="font-mono text-xs text-chalk-dim">3–30 characters: letters, digits, _ . -</span>
+    <div className="mx-auto max-w-md px-4 py-10 sm:py-16">
+      <h1>Start a club</h1>
+      <p className="mt-3 text-dim">Pick a username. Other managers will see it, and your crest is made from it.</p>
+      <form onSubmit={handleSubmit} className="mt-8 grid gap-5">
+        <div className="flex items-center gap-4" aria-hidden="true"><Crest name={username || "new club"} size={88} /><span className="min-w-0 truncate font-display text-4xl font-extrabold">{username || "Your name"}</span></div>
+        <div>
+          <label htmlFor="username" className="mb-1 block font-semibold">Username</label>
+          <input id="username" className="field" type="text" autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required minLength={3} maxLength={30} pattern="[A-Za-z0-9_.\-]+" />
+          <p className="mt-1 text-sm text-dim">3 to 30 characters: letters, numbers, dots, dashes and underscores.</p>
         </div>
-
-        <div className="flex flex-col gap-1">
-          <label htmlFor="password" className="font-mono text-xs uppercase tracking-wider text-chalk-dim">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            minLength={8}
-            className="w-full"
-          />
-          <span className="font-mono text-xs text-chalk-dim">At least 8 characters</span>
+        <div>
+          <label htmlFor="password" className="mb-1 block font-semibold">Password</label>
+          <input id="password" className="field" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
+          <p className="mt-1 text-sm text-dim">At least 8 characters.</p>
         </div>
-
-        {error && <p className="font-mono text-sm text-card-red">{error}</p>}
-
-        <button type="submit" disabled={loading} className="mt-2 w-full">
-          {loading ? "Registering..." : "Register"}
-        </button>
+        {error && <p role="alert" className="text-down">{error}</p>}
+        <button type="submit" className="btn" disabled={loading}>{loading ? "Creating your club" : "Create account"}</button>
       </form>
-      <p className="mt-6 font-mono text-sm text-chalk-dim">
-        Already have an account? <Link href="/login" className="text-pulse underline">Log in</Link>
-      </p>
+      <p className="mt-6 text-dim">Already have a club? <Link href="/login" className="link">Log in</Link></p>
     </div>
   );
-}
+}

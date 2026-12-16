@@ -1,46 +1,33 @@
-import type { Metadata } from "next";
-import { Chakra_Petch, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
-import NavBar from "@/components/NavBar";
-
-const chakraPetch = Chakra_Petch({
-  variable: "--font-chakra-petch",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-});
-
-const plexSans = IBM_Plex_Sans({
-  variable: "--font-plex-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-});
-
-const plexMono = IBM_Plex_Mono({
-  variable: "--font-plex-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-});
+import { ClubProvider } from "@/context/ClubContext";
+import { RevealProvider } from "@/components/fx/Reveal";
+import Shell from "@/components/Shell";
 
 export const metadata: Metadata = {
   title: "Tiki-Techa",
-  description: "Fantasy Football & Tactical Simulation Platform",
+  description: "Build a squad of Premier League players, play other managers and climb the table.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
+
+// runs before first paint so a saved light theme never flashes dark
+const themeScript = `try{if(localStorage.getItem("theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}`;
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html
-      lang="en"
-      className={`${chakraPetch.variable} ${plexSans.variable} ${plexMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col antialiased" suppressHydrationWarning>
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
+      <body className="min-h-dvh antialiased" suppressHydrationWarning>
         <AuthProvider>
-          <NavBar />
-          {children}
+          <ClubProvider>
+            <RevealProvider>
+              <Shell>{children}</Shell>
+            </RevealProvider>
+          </ClubProvider>
         </AuthProvider>
       </body>
     </html>
