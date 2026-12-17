@@ -26,6 +26,7 @@ public class LeagueLineup {
     @JoinColumn(name = "place_id", nullable = false)
     private LeaguePlace place;
 
+    /** The same number as the fixture's: a matchday in a league that plays every evening. */
     @Column(nullable = false)
     private int gameweek;
 

@@ -1,12 +1,18 @@
+"use client";
+
 import Link from "next/link";
 import Crest from "@/components/Crest";
 import Icon from "@/components/Icon";
 import { TypeTag } from "@/components/MatchType";
 import { OutcomeMark } from "@/components/ui";
+import { useClub } from "@/context/ClubContext";
 import { fromMySide, timeAgo } from "@/lib/match";
 import { Match } from "@/types/match";
 
 export default function Results({ matches, mySquadId }: { matches: Match[]; mySquadId: number }) {
+  const { state } = useClub();
+  // only its members know what a private league is called
+  const privateName = (id: number) => (state.status === "ready" && state.club.privateLeagues.find((l) => l.id === id)?.name) || "private league";
   return (
     <ul>
       {matches.map((m) => {
@@ -19,7 +25,7 @@ export default function Results({ matches, mySquadId }: { matches: Match[]; mySq
               <Crest name={opponent.user.username} size={28} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">{opponent.user.username}</span>
-                <span className="flex min-w-0 items-center gap-1.5 text-sm text-dim">{m.type && <TypeTag type={m.type} short />}<span className="truncate">{m.type ? "" : m.league ? "Old league, " : "Friendly, "}{home ? "home" : "away"}, {timeAgo(m.playedAt)}</span></span>
+                <span className="flex min-w-0 items-center gap-1.5 text-sm text-dim">{m.type && <TypeTag type={m.type} short />}<span className="truncate">{m.privateLeagueId ? `${privateName(m.privateLeagueId)}, ` : m.type ? "" : m.league ? "Old league, " : "Friendly, "}{home ? "home" : "away"}, {timeAgo(m.playedAt)}</span></span>
               </span>
               <Icon name="right" size={12} className="text-dim max-sm:hidden" />
             </Link>

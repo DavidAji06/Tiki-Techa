@@ -13,7 +13,8 @@ import { apiUrl } from "@/lib/api";
 import { stakes } from "@/lib/league";
 import { MATCH_TYPES, deadlineText, kickOffText } from "@/lib/matchTypes";
 import { ordinal } from "@/lib/positions";
-import { FixturePreview, LeagueFixture, PreviewSide } from "@/types/league";
+import { findFixture, roundName } from "@/lib/privateLeagues";
+import { FixturePreview, LeagueFixture, PreviewSide, PrivateLeague } from "@/types/league";
 import { HeadToHead } from "@/types/match";
 
 export default function FixturePage() {
@@ -21,17 +22,17 @@ export default function FixturePage() {
   return (
     <ClubGate title="Fixture">
       {(club) => {
-        const fixture = club.league?.fixtures.find((f) => f.id === id);
-        if (!fixture) return <Page><Panel><EmptyState title="Fixture not found" action={<Link href="/fixtures" className="btn">See my fixtures</Link>}>It isn&apos;t one of your matches this season.</EmptyState></Panel></Page>;
+        const found = findFixture(club, (f) => f.id === id);
+        if (!found) return <Page><Panel><EmptyState title="Fixture not found" action={<Link href="/fixtures" className="btn">See my fixtures</Link>}>It isn&apos;t one of your matches this season.</EmptyState></Panel></Page>;
         // locking replaces both lineups, so the match-up is loaded again
-        return <MatchUp key={`${id}-${fixture.locked}`} fixture={fixture} club={club} />;
+        return <MatchUp key={`${id}-${found.fixture.locked}`} {...found} club={club} />;
       }}
     </ClubGate>
   );
 }
 
 /** The screen before a league match: both XIs, the number that counts for each player, and my game plan. */
-function MatchUp({ fixture, club }: { fixture: LeagueFixture; club: Club }) {
+function MatchUp({ fixture, league, club }: { fixture: LeagueFixture; league: PrivateLeague | null; club: Club }) {
   const { authFetch } = useAuth();
   const [preview, setPreview] = useState<FixturePreview | "failed" | null>(null);
   const [record, setRecord] = useState<HeadToHead | null>(null);
@@ -51,8 +52,8 @@ function MatchUp({ fixture, club }: { fixture: LeagueFixture; club: Club }) {
   // before the gameweek starts nobody has scored any of its points
   const numbers = type === "SEASON" || fixture.locked;
   const xi = (side: PreviewSide) => side.xi.map((s) => ({ ...s, number: numbers ? String(s.number) : undefined }));
-  const names = (side: PreviewSide) => ({ name: side.username, note: side === mine ? "You" : `${standing(club, side.squadId)}${side.ai ? ", AI manager" : ""}` });
-  const table = club.league!.table;
+  const table = (league ? league.season : club.league)!.table;
+  const names = (side: PreviewSide) => ({ name: side.username, note: side === mine ? "You" : `${standing(table, side.squadId)}${side.ai ? ", AI manager" : ""}` });
   const ride = stakes(table, club.squad.id, fixture.opponentSquadId);
   const meetings = record ? record.won + record.drawn + record.lost : 0;
   const inForm = mine.xi.filter((s) => s.clubForm).sort((a, b) => Math.abs(b.clubForm) - Math.abs(a.clubForm)).slice(0, 4);
@@ -61,7 +62,7 @@ function MatchUp({ fixture, club }: { fixture: LeagueFixture; club: Club }) {
     <div data-kind={type} className="relative overflow-clip">
       <Backdrop left={preview.home.username} right={preview.away.username} />
       <div className="relative"><Page>
-        <div className="mb-4 flex items-center justify-between gap-4"><Link href="/fixtures" className="link">All fixtures</Link><span className="text-dim">Gameweek {fixture.gameweek}</span></div>
+        <div className="mb-4 flex items-center justify-between gap-4"><Link href={league ? `/leagues/${league.id}` : "/fixtures"} className="link">{league ? league.name : "All fixtures"}</Link><span className="text-dim">{roundName(fixture, league)}</span></div>
         <div className="text-center">
           <h1 className="sr-only">{MATCH_TYPES[type].name} against {fixture.opponentUsername}</h1>
           <TypeTag type={type} large />

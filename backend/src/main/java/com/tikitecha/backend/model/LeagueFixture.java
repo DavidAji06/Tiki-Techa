@@ -1,5 +1,7 @@
 package com.tikitecha.backend.model;
 
+import java.time.OffsetDateTime;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -13,7 +15,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 
-/** A match in a colour league. The game plays it by itself when its time comes (see LeagueRunner). */
+/** A match in a colour or private league. The game plays it by itself when its time comes (see SeasonService). */
 @Entity
 @Table(name = "league_fixtures", indexes = @Index(name = "idx_league_fixtures_league", columnList = "league_id, gameweek"))
 public class LeagueFixture {
@@ -26,8 +28,12 @@ public class LeagueFixture {
     @JoinColumn(name = "league_id", nullable = false)
     private League league;
 
+    /** The real gameweek or, in a league that plays every evening, the matchday, counting from 1. */
     @Column(nullable = false)
     private int gameweek;
+
+    /** The deadline and kick-off in a league that plays every evening; null if the real gameweek decides. */
+    private OffsetDateTime kickoff;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -68,6 +74,12 @@ public class LeagueFixture {
         this.away = away;
     }
 
+    public LeagueFixture(League league, int matchday, OffsetDateTime kickoff, LeaguePlace home, LeaguePlace away) {
+        this(league, matchday, MatchType.SEASON, home, away);
+        this.kickoff = kickoff;
+    }
+
+    public OffsetDateTime getKickoff() { return kickoff; }
     public Long getId() { return id; }
     public League getLeague() { return league; }
     public int getGameweek() { return gameweek; }

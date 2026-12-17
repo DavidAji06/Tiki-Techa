@@ -22,6 +22,7 @@ import com.tikitecha.backend.model.MatchPerformance;
 import com.tikitecha.backend.model.MatchType;
 import com.tikitecha.backend.model.PlayerGameweek;
 import com.tikitecha.backend.model.Squad;
+import com.tikitecha.backend.model.PrivateLeague;
 import com.tikitecha.backend.model.SquadPlayer;
 import com.tikitecha.backend.repository.LeagueFixtureRepository;
 import com.tikitecha.backend.repository.LeagueLineupRepository;
@@ -30,7 +31,7 @@ import com.tikitecha.backend.repository.MatchPerformanceRepository;
 import com.tikitecha.backend.repository.MatchRepository;
 import com.tikitecha.backend.repository.PlayerGameweekRepository;
 
-/** Plays one colour league match from the lineups that were locked at the deadline. */
+/** Plays one league match from the lineups that were locked at the deadline. */
 @Service
 class LeagueMatchService {
 
@@ -77,7 +78,7 @@ class LeagueMatchService {
 
     Side side(LeagueFixture fixture, Squad squad, List<SquadPlayer> xi) {
         if (fixture.getType() == MatchType.SEASON) {
-            Map<Integer, Double> form = clubForm(squad);
+            Map<Integer, Double> form = clubForm(squad, fixture.getLeague().getPrivateLeague());
             return new Side(squad, xi, form, Map.of(), LeagueRatings.season(xi, form));
         }
         Map<Integer, Integer> points = playerGameweekRepository.findByGameweekAndPlayerIdIn(fixture.getGameweek(),
@@ -86,8 +87,10 @@ class LeagueMatchService {
         return new Side(squad, xi, Map.of(), points, LeagueRatings.gameweek(xi, points));
     }
 
-    Map<Integer, Double> clubForm(Squad squad) {
-        return squad.isAi() ? Map.of() : LeagueRatings.clubForm(performanceRepository.findLeagueRatings(squad.getId()));
+    /** Each league has its own club form. privateLeague is null for the colour leagues. */
+    Map<Integer, Double> clubForm(Squad squad, PrivateLeague privateLeague) {
+        return squad.isAi() ? Map.of() : LeagueRatings.clubForm(performanceRepository.findLeagueRatings(squad.getId(),
+                privateLeague == null ? 0 : privateLeague.getId()));
     }
 
     void play(LeagueFixture fixture) {
@@ -98,9 +101,11 @@ class LeagueMatchService {
         boolean season = fixture.getType() == MatchType.SEASON;
         boolean realManager = !home.squad().isAi() || !away.squad().isAi();
 
+        // anyone can open a private league, so its matches never move prices.
         // the HTTP call runs before the transaction opens, so a slow or hung valuation service never holds a
         // database connection or row locks
-        Map<Integer, Double> predictions = realManager ? matchService.fetchPredictions(home.xi(), away.xi()) : null;
+        Map<Integer, Double> predictions = realManager && fixture.getLeague().getPrivateLeague() == null
+                ? matchService.fetchPredictions(home.xi(), away.xi()) : null;
 
         transactionTemplate.executeWithoutResult(status -> {
             LeagueFixture current = fixtureRepository.findWhole(fixture.getId()).orElseThrow();
@@ -109,7 +114,10 @@ class LeagueMatchService {
             }
             Match match = new Match();
             match.setType(fixture.getType());
-            match.setGameweek(fixture.getGameweek());
+            match.setGameweek(fixture.getKickoff() == null ? fixture.getGameweek() : null);
+            if (fixture.getLeague().getPrivateLeague() != null) {
+                match.setPrivateLeagueId(fixture.getLeague().getPrivateLeague().getId());
+            }
             match.setHomeSquad(home.squad());
             match.setAwaySquad(away.squad());
             match.setHomeScore(goals(season, home, h.attack(), a.defense()));

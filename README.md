@@ -103,6 +103,14 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Standings are worked out from the results (`LeagueTable`), so there is no stored total that could drift
 - Only league matches with a real manager in them move prices
 
+**Private leagues**
+- Anyone with a full XI can create one and share its six-character code or an invite link (`/join/CODE`), which is remembered while a new manager signs up and picks a squad. A manager can be in five at once, always with the same squad
+- Whoever creates it picks the size (up to 20), whether AI managers fill empty places, how many times everyone plays everyone, and the pace: **two matches a gameweek**, like the colour leagues, or **one Season Match every evening** at 8pm UK time
+- It waits in a lobby until the creator starts a season. Joining later takes over an AI manager's place if there is one, otherwise it means waiting for the next season. At the end the champion goes on the roll of honour and the league returns to its lobby
+- Someone who leaves mid-season, or is removed, is replaced by an AI manager. Removing someone also changes the code
+- Lineups lock and matches are played by the same code as in the colour leagues. Private matches never move prices, and club form is kept separately for each league
+- `backend/src/main/resources/schema.sql` runs on every start and loosens two rules on the older `leagues` table, which Hibernate can't do by itself
+
 **Valuation Model**
 - A Linear Regression model trained on real per-gameweek player histories pulled from FPL's own historical API (`element-summary/{id}/`), predicting a player's **next-gameweek points** from their season-to-date form: per-gameweek averages of minutes, points, goals, assists and clean sheets
 - **Training and serving share one feature module** (`data-pipeline/features.py`). In training, features come from cumulative sums over each player's gameweek history; when serving, the backend sends the season totals from the database plus the number of gameweeks they cover (saved by `ingest.py` together with the totals, so old data never drags predictions down), and the service builds the identical per-gameweek averages. This rules out train/serve skew (an earlier version trained on single-gameweek stats but was served season totals, so predictions were far out of range)
@@ -216,6 +224,12 @@ The `ingest` service loads the players a few minutes after the first start and r
 | GET    | `/api/league`                 | Yes            | The authenticated user's league: season, standings, their fixtures with deadlines, game plans and results, and club form |
 | GET    | `/api/league/fixtures/{id}`   | Yes            | Both sides of one of the user's fixtures, with the number that counts for each starter |
 | PUT    | `/api/league/fixtures/{id}/plan` | Yes         | Choose `plan` (`ATTACK`, `BALANCED` or `DEFEND`) before the deadline |
+| GET    | `/api/private-leagues`        | Yes            | The user's private leagues: settings, code, members, the current or last season, and past champions |
+| POST   | `/api/private-leagues`        | Yes            | Create one: `name`, `size`, `fillWithAi`, `pace` (`GAMEWEEK` or `EVENING`), `meetings` (1-4) |
+| POST   | `/api/private-leagues/join`   | Yes            | Join with a `code` |
+| PUT    | `/api/private-leagues/{id}`   | Yes            | Change the settings between seasons (creator only) |
+| POST   | `/api/private-leagues/{id}/start` | Yes        | Start the next season (creator only) |
+| DELETE | `/api/private-leagues/{id}/members/{squadId}` | Yes | Leave, or remove a member (creator only) |
 
 ## Roadmap
 
@@ -232,7 +246,7 @@ The `ingest` service loads the players a few minutes after the first start and r
 
 - **Refresh-token auth**: short-lived in-memory access token + long-lived httpOnly-cookie refresh token, rather than the current single long-lived JWT — considered and consciously deferred in favor of shipping features first.
 - **Match opponents**: opponents are currently picked from a list of every squad; planned options are challenging a friend directly or being matched against a randomly generated opponent squad.
-- **Private leagues** with a join code, and an end of season with a champion, a table between the three sides, and promotion and relegation
+- **End of season** for the colour leagues: a champion, a table between the three sides, and promotion and relegation
 - **Single-player lineup toggle**: new signings always join the bench and the XI can only be changed through the full lineup PATCH; a dedicated single-player swap would be a smaller, more ergonomic addition.
 
 ## Notes

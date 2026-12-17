@@ -33,7 +33,7 @@ class LeagueRulesTest {
         Set<FixtureList.Pairing> all = new HashSet<>();
         for (int round = 0; round < FixtureList.ROUNDS; round++) {
             Set<Integer> busy = new HashSet<>();
-            for (FixtureList.Pairing p : FixtureList.round(round)) {
+            for (FixtureList.Pairing p : FixtureList.round(round, FixtureList.PLACES)) {
                 assertTrue(busy.add(p.home()) && busy.add(p.away()));
                 assertTrue(all.add(p));
             }
@@ -46,7 +46,7 @@ class LeagueRulesTest {
     void twoPlacesMeetOnceInEachKindOfMatch() {
         Map<Set<Integer>, Integer> seasonMatches = new HashMap<>();
         for (int round = 0; round < FixtureList.ROUNDS; round += 2) {
-            FixtureList.round(round).forEach(p -> seasonMatches.merge(Set.of(p.home(), p.away()), 1, Integer::sum));
+            FixtureList.round(round, FixtureList.PLACES).forEach(p -> seasonMatches.merge(Set.of(p.home(), p.away()), 1, Integer::sum));
         }
         assertEquals(190, seasonMatches.size());
         assertTrue(seasonMatches.values().stream().allMatch(n -> n == 1));
@@ -59,7 +59,7 @@ class LeagueRulesTest {
             Boolean last = null;
             for (int round = 0; round < FixtureList.ROUNDS; round++) {
                 int me = place;
-                boolean home = FixtureList.round(round).stream().anyMatch(p -> p.home() == me);
+                boolean home = FixtureList.round(round, FixtureList.PLACES).stream().anyMatch(p -> p.home() == me);
                 run = last != null && last == home ? run + 1 : 1;
                 last = home;
                 assertTrue(run <= 3, "place " + place + " round " + round);
@@ -199,5 +199,38 @@ class LeagueRulesTest {
         assertEquals(20, Arrays.stream(strengths).distinct().count());
         assertEquals(0.45, strengths[0], 1e-9);
         assertEquals(0.95, strengths[19], 1e-9);
+    }
+
+    @Test
+    void everySizeOfLeagueMeetsEveryoneOnceAndThenSwapsGrounds() {
+        for (int places = 2; places <= 20; places++) {
+            int rounds = FixtureList.roundsToMeetAll(places);
+            for (int meeting = 0; meeting < 4; meeting++) {
+                Set<Set<Integer>> met = new HashSet<>();
+                for (int round = 0; round < rounds; round++) {
+                    Set<Integer> playing = new HashSet<>();
+                    List<FixtureList.Pairing> matches = FixtureList.round(meeting * rounds + round, places);
+                    assertEquals(places / 2, matches.size());
+                    for (FixtureList.Pairing p : matches) {
+                        assertTrue(playing.add(p.home()) && playing.add(p.away()), "nobody plays twice in a round");
+                        assertTrue(met.add(Set.of(p.home(), p.away())), "nobody meets twice");
+                        if (meeting > 0) {
+                            assertTrue(FixtureList.round((meeting - 1) * rounds + round, places)
+                                    .contains(new FixtureList.Pairing(p.away(), p.home())), "grounds are swapped");
+                        }
+                    }
+                }
+                assertEquals(places * (places - 1) / 2, met.size());
+            }
+        }
+    }
+
+    @Test
+    void eveningLeaguesStartTonightOnlyIfThereIsTimeToGetReady() {
+        assertEquals("2026-12-17T20:00Z", PrivateLeagueService.firstEvening(OffsetDateTime.parse("2026-12-17T18:59:00Z")).toOffsetDateTime().toString());
+        assertEquals("2026-12-18T20:00Z", PrivateLeagueService.firstEvening(OffsetDateTime.parse("2026-12-17T19:00:00Z")).toOffsetDateTime().toString());
+        // 8pm in Britain in summer, also across the change of clocks
+        assertEquals("2027-06-01T20:00+01:00", PrivateLeagueService.firstEvening(OffsetDateTime.parse("2027-06-01T08:00:00Z")).toOffsetDateTime().toString());
+        assertEquals("2027-03-28T20:00+01:00", PrivateLeagueService.firstEvening(OffsetDateTime.parse("2027-03-27T21:00:00Z")).toOffsetDateTime().toString());
     }
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import ClubGate from "@/components/ClubGate";
 import ColoursBadge from "@/components/ColoursBadge";
 import LeagueTable from "@/components/LeagueTable";
+import LeagueTabs from "@/components/LeagueTabs";
 import { AiTag } from "@/components/MatchType";
 import { LeagueMissing, Page, Panel } from "@/components/ui";
 import { COLOURS } from "@/lib/colours";
@@ -13,11 +14,12 @@ export default function LeaguePage() {
   return (
     <ClubGate title="League">
       {({ league, squad }) => {
-        if (!league) return <Page><h1 className="mb-6">League</h1><Panel><LeagueMissing /></Panel></Page>;
+        if (!league) return <Page><LeagueTabs current="colours" colours={null} /><h1 className="mb-6">League</h1><Panel><LeagueMissing /></Panel></Page>;
         const started = league.table.some((r) => r.played);
         const current = league.fixtures.find((f) => !f.match)?.gameweek;
         return (
           <Page>
+            <LeagueTabs current="colours" colours={league.colours} />
             <header className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-4">
               <ColoursBadge colours={league.colours} size={76} />
               <div className="min-w-0 flex-1 basis-72">

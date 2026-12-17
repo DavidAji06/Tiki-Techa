@@ -21,9 +21,10 @@ export interface LeagueRow {
   previousPosition: number;
 }
 
-/** One of my league matches. The game plays it by itself. */
+/** One of my matches in a colour or private league. The game plays it by itself. */
 export interface LeagueFixture {
   id: number;
+  /** the matchday, in a private league that plays every evening */
   gameweek: number;
   type: MatchType;
   home: boolean;
@@ -51,6 +52,40 @@ export interface League {
   fixtures: LeagueFixture[];
   /** what my players' recent league matches add to their numbers in a Season Match, e.g. 0.04, by player id */
   clubForm: Record<number, number>;
+}
+
+/** When a private league plays: two matches every real gameweek, or a Season Match every evening. */
+export type Pace = "GAMEWEEK" | "EVENING";
+
+export interface LeagueSettings {
+  name: string;
+  /** places, all filled with AI managers if fillWithAi; otherwise always 20 */
+  size: number;
+  fillWithAi: boolean;
+  pace: Pace;
+  /** how many times everyone plays everyone in a season */
+  meetings: number;
+}
+
+/** One of GET /api/private-leagues: a league whose members joined with its code */
+export interface PrivateLeague extends LeagueSettings {
+  id: number;
+  code: string;
+  /** who runs it */
+  ownerSquadId: number;
+  members: { squadId: number; username: string }[];
+  /** the season being played, or the last one if the league is back in its lobby; null before the first */
+  season: {
+    number: number;
+    finished: boolean;
+    /** false if I joined too late to get a place: I play from the next season */
+    joined: boolean;
+    table: LeagueRow[];
+    fixtures: LeagueFixture[];
+    clubForm: Record<number, number>;
+  } | null;
+  /** past winners, newest first; season is which one they won */
+  champions: { season: number; squadId: number; username: string; ai: boolean }[];
 }
 
 export interface PreviewStarter {

@@ -12,6 +12,7 @@ import Icon from "@/components/Icon";
 import { useMomentum } from "@/components/fx/useMomentum";
 import { EmptyState, Figures, Page, PageHeader, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { nextDeadline } from "@/lib/privateLeagues";
 import { Club, useClub } from "@/context/ClubContext";
 import { apiUrl, errorText, formatPrice } from "@/lib/api";
 import { averagePoints, isInForm } from "@/lib/form";
@@ -101,7 +102,7 @@ function SquadBoard({ club }: { club: Club }) {
     const form = Math.round((clubForm[p.id] ?? 0) * 100);
     return `${seasonNumber(p)}${isAttacker(p) ? " G+A" : " CS"}${form ? ` ${form > 0 ? "+" : "−"}${Math.abs(form)}%` : ""}`;
   };
-  const deadline = club.league?.fixtures.find((f) => !f.locked)?.deadline;
+  const deadline = nextDeadline(club);
   const token = (p: (typeof all)[number]) => (
     <PlayerToken player={p} momentum={momentum} size={44} note={judged ? <span data-kind={judged} className="kind font-semibold">{numberFor(judged, p)}</span> : <PriceTick id={p.id} value={p.nowCost} from={lastPrices?.[p.id]} />} selected={selected === p.id}
       card={{ captain: p.id === captain, inForm: isInForm(club.gameweeks.get(p.id)) }}
@@ -113,7 +114,7 @@ function SquadBoard({ club }: { club: Club }) {
   return (
     <Page>
       <PageHeader title="Squad" aside={<Figures items={[{ label: "Players", value: `${all.length} of ${SQUAD_SIZE}` }, { label: "Squad value", value: formatPrice(value) }, { label: "To spend", value: formatPrice(club.squad.budgetRemaining) }]} />}>
-        Pick a player, then pick who to swap him with. With a mouse you can also drag one onto the other.{deadline && ` Your XI and captain lock on ${deadlineText(deadline)}.`}
+        Pick a player, then pick who to swap him with. With a mouse you can also drag one onto the other.{deadline && ` Your XI and captain next lock on ${deadlineText(deadline)}.`}
       </PageHeader>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0">

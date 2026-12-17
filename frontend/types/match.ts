@@ -24,7 +24,10 @@ export interface Match {
   initiatedBySquadId: number | null;
   /** null for friendlies and for matches from the old league */
   type: MatchType | null;
+  /** null without a type, and in a private league that plays every evening */
   gameweek: number | null;
+  /** the private league it was played in; its name is only known to its members */
+  privateLeagueId: number | null;
   // what the score came from, game plans included; null without a type
   homeAttack: number | null;
   homeDefense: number | null;

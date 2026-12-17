@@ -37,7 +37,7 @@ export function WhatCounts({ type }: { type: MatchType }) {
 }
 
 export function AiTag() {
-  return <span className="shrink-0 rounded border border-line px-1 text-xs font-semibold text-dim" title="An AI manager, until a real one takes over">AI</span>;
+  return <span className="shrink-0 rounded border border-line px-1 text-xs font-semibold text-dim" title="AI manager">AI</span>;
 }
 
 /** Picks my game plan for a match. Saved straight away; the opponent never sees it before the match. */

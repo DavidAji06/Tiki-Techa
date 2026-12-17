@@ -11,7 +11,7 @@ export const MATCH_TYPES: Record<MatchType, { name: string; rule: string; icon: 
     counts: [
       "Goals and assists all season for midfielders and forwards",
       "Clean sheets all season for keepers and defenders",
-      "Club form: how he played in your last four league matches, worth up to 10% either way",
+      "Club form: how he played in your last four matches in this league, worth up to 10% either way",
     ],
     ignored: "There's some luck on the day, so the better side doesn't always win.",
   },

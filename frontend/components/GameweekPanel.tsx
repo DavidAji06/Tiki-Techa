@@ -10,7 +10,7 @@ import { Club, useClub } from "@/context/ClubContext";
 import { apiUrl } from "@/lib/api";
 import { MATCH_TYPES, deadlineText, fixtureResult, kickOffText } from "@/lib/matchTypes";
 import { ordinal } from "@/lib/positions";
-import { League, LeagueFixture } from "@/types/league";
+import { League, LeagueFixture, LeagueRow } from "@/types/league";
 
 /** The gameweek that isn't finished yet: both of its matches, their deadline and my game plans. */
 export default function GameweekPanel({ club, league }: { club: Club; league: League }) {
@@ -31,15 +31,16 @@ export default function GameweekPanel({ club, league }: { club: Club; league: Le
         <div className="flex flex-wrap gap-2"><DemoSkip /><Link href="/squad" className="btn">Set my XI</Link></div>
       </header>
       <div className="grid border-t border-line md:grid-cols-2">
-        {pair.map((f, i) => <MatchCard key={f.id} fixture={f} club={club} league={league} className={i ? "border-line max-md:border-t md:border-l" : ""} />)}
+        {pair.map((f, i) => <MatchCard key={f.id} fixture={f} club={club} table={league.table} className={i ? "border-line max-md:border-t md:border-l" : ""} />)}
       </div>
     </section>
   );
 }
 
-function MatchCard({ fixture: f, club, league, className }: { fixture: LeagueFixture; club: Club; league: League; className: string }) {
-  const place = league.table.findIndex((r) => r.squadId === f.opponentSquadId) + 1;
-  const started = league.table.some((r) => r.played);
+/** One league match: the opponent and my game plan, or the result. */
+export function MatchCard({ fixture: f, club, table, className = "" }: { fixture: LeagueFixture; club: Club; table: LeagueRow[]; className?: string }) {
+  const place = table.findIndex((r) => r.squadId === f.opponentSquadId) + 1;
+  const started = table.some((r) => r.played);
   const result = fixtureResult(f, club.squad.id);
   return (
     <article data-kind={f.type} className={`kind-card flex min-w-0 flex-col gap-5 p-5 sm:p-7 ${className}`}>
@@ -69,11 +70,11 @@ function MatchCard({ fixture: f, club, league, className }: { fixture: LeagueFix
   );
 }
 
-/** Nothing happens by itself in the demo, so visitors move its clock on. */
-function DemoSkip() {
+/** Nothing happens by itself in the demo, so visitors move its clock on. A league that plays every evening has a clock of its own. */
+export function DemoSkip({ eveningLeague }: { eveningLeague?: number }) {
   const { demo, authFetch } = useAuth();
   const { reload } = useClub();
   const [busy, setBusy] = useState(false);
   if (!demo) return null;
-  return <button className="btn btn-quiet" disabled={busy} onClick={async () => { setBusy(true); await authFetch(apiUrl("/api/demo/skip"), { method: "POST" }); await reload(); setBusy(false); }}>Skip ahead</button>;
+  return <button className="btn btn-quiet" disabled={busy} onClick={async () => { setBusy(true); await authFetch(apiUrl(`/api/demo/skip${eveningLeague ? `?league=${eveningLeague}` : ""}`), { method: "POST" }); await reload(); setBusy(false); }}>Skip ahead</button>;
 }

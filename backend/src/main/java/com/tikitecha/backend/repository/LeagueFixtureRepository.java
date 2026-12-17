@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.tikitecha.backend.dto.Deadline;
 import com.tikitecha.backend.model.GamePlan;
 import com.tikitecha.backend.model.LeagueFixture;
 import com.tikitecha.backend.model.MatchType;
@@ -16,7 +17,7 @@ import com.tikitecha.backend.model.MatchType;
 public interface LeagueFixtureRepository extends JpaRepository<LeagueFixture, Long> {
 
     // everything a fixture points at is fetched at once; otherwise each one costs several more queries
-    String WHOLE_FIXTURE = "select f from LeagueFixture f join fetch f.league l join fetch l.season s "
+    String WHOLE_FIXTURE = "select f from LeagueFixture f join fetch f.league l left join fetch l.season s "
             + "join fetch f.home h join fetch h.squad hs join fetch hs.user "
             + "join fetch f.away a join fetch a.squad aw join fetch aw.user left join fetch f.match ";
     String IN_ORDER = " order by f.gameweek, f.type desc, f.id"; // the Season Match first
@@ -30,12 +31,17 @@ public interface LeagueFixtureRepository extends JpaRepository<LeagueFixture, Lo
     @Query(WHOLE_FIXTURE + "where h.id = :placeId or a.id = :placeId" + IN_ORDER)
     List<LeagueFixture> findByPlace(@Param("placeId") Long placeId);
 
-    @Query(WHOLE_FIXTURE + "where s.id = :seasonId and f.gameweek = :gameweek and f.locked = false" + IN_ORDER)
-    List<LeagueFixture> findUnlocked(@Param("seasonId") Long seasonId, @Param("gameweek") int gameweek);
+    @Query(WHOLE_FIXTURE + "where l.id = :leagueId and f.gameweek = :gameweek and f.locked = false" + IN_ORDER)
+    List<LeagueFixture> findUnlocked(@Param("leagueId") Long leagueId, @Param("gameweek") int gameweek);
 
-    /** Past their deadline but not played yet. */
-    @Query(WHOLE_FIXTURE + "where s.id = :seasonId and f.locked = true and f.type = :type and f.match is null" + IN_ORDER)
-    List<LeagueFixture> findWaiting(@Param("seasonId") Long seasonId, @Param("type") MatchType type);
+    /** Every round that hasn't been locked yet, in all leagues, in order. */
+    @Query("select distinct new com.tikitecha.backend.dto.Deadline(l.id, f.gameweek, f.kickoff) from LeagueFixture f join f.league l "
+            + "where f.locked = false order by f.gameweek, l.id")
+    List<Deadline> findDeadlines();
+
+    /** Past their deadline but not played yet, in all leagues. */
+    @Query(WHOLE_FIXTURE + "where f.locked = true and f.type = :type and f.match is null" + IN_ORDER)
+    List<LeagueFixture> findWaiting(@Param("type") MatchType type);
 
     @Query("select distinct f.gameweek from LeagueFixture f where f.league.season.id = :seasonId and f.locked = false order by f.gameweek")
     List<Integer> findOpenGameweeks(@Param("seasonId") Long seasonId);
@@ -49,6 +55,11 @@ public interface LeagueFixtureRepository extends JpaRepository<LeagueFixture, Lo
     @Transactional
     @Query("update LeagueFixture f set f.awayPlan = :plan where f.id = :id and f.locked = false")
     void updateAwayPlan(@Param("id") Long id, @Param("plan") GamePlan plan);
+
+    /** For a league that everyone has left. */
+    @Modifying
+    @Query("delete from LeagueFixture f where f.league.id = :leagueId and f.match is null")
+    void deleteUnplayed(@Param("leagueId") Long leagueId);
 
     @Query("select count(f) from LeagueFixture f where f.league.season.id = :seasonId and f.match is null")
     long countUnplayed(@Param("seasonId") Long seasonId);

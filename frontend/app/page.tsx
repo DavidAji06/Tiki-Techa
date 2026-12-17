@@ -7,10 +7,12 @@ import { useChosenAi } from "@/components/AiPicker";
 import ClubGate, { CreateSquad } from "@/components/ClubGate";
 import GameweekPanel from "@/components/GameweekPanel";
 import Icon from "@/components/Icon";
+import InviteNotice from "@/components/InviteNotice";
 import LeagueTable, { signed } from "@/components/LeagueTable";
 import ColoursBadge from "@/components/ColoursBadge";
 import NextGameweek from "@/components/NextGameweek";
 import { Pitch, PlayerToken } from "@/components/Pitch";
+import PrivateLeaguesPanel from "@/components/PrivateLeaguesPanel";
 import Results from "@/components/Results";
 import { useMomentum } from "@/components/fx/useMomentum";
 import { Change, Figures, Form, LeagueMissing, Page, Panel } from "@/components/ui";
@@ -144,6 +146,7 @@ function Hub({ club }: { club: Club }) {
 
   return (
     <Page>
+      <InviteNotice />
       {away.length > 0 && (
         <section className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[10px] bg-raised px-5 py-4" aria-label="While you were away">
           <p className="min-w-0 flex-1 basis-72">
@@ -162,6 +165,7 @@ function Hub({ club }: { club: Club }) {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="grid min-w-0 content-start gap-4">
           {league && <GameweekPanel club={club} league={league} />}
+          <PrivateLeaguesPanel club={club} />
           <section className="panel grid min-w-0 overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
             <div className="flex min-w-0 flex-col items-start p-5 sm:p-7">
               <h2 className="!text-4xl">Fancy a friendly?</h2>

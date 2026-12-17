@@ -3,9 +3,10 @@ package com.tikitecha.backend.service;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Who plays whom: every place meets every other twice, once at home and once away, two rounds to a gameweek. */
+/** Who plays whom: every place meets every other once, then again with the grounds swapped, and so on. */
 final class FixtureList {
 
+    /** In a colour league, where everyone meets twice and a gameweek has two rounds. */
     static final int PLACES = 20;
     static final int ROUNDS = 2 * (PLACES - 1);
     static final int ROUNDS_PER_GAMEWEEK = 2;
@@ -14,20 +15,27 @@ final class FixtureList {
 
     private FixtureList() {}
 
+    static int roundsToMeetAll(int places) {
+        return places % 2 == 0 ? places - 1 : places;
+    }
+
     /**
-     * The matches in one round, 0 to 37. The second half of the season repeats the first with the grounds
-     * swapped. A half is 19 rounds, an odd number, so two places that met in a Season Match (even rounds)
-     * meet again in a Gameweek Match.
+     * The matches in one round, counting from 0. Once everyone has met, the list repeats with the grounds
+     * swapped. That takes an odd number of rounds, so two places that met in a Season Match (even rounds)
+     * meet again in a Gameweek Match. With an odd number of places, someone sits out each round.
      */
-    static List<Pairing> round(int round) {
-        int half = PLACES - 1;
+    static List<Pairing> round(int round, int places) {
+        int half = roundsToMeetAll(places);
         int turn = round % half;
-        boolean returnMatch = round >= half;
+        boolean returnMatch = round / half % 2 == 1;
         List<Pairing> pairings = new ArrayList<>();
-        for (int i = 0; i < PLACES / 2; i++) {
+        for (int i = 0; i < (half + 1) / 2; i++) {
             // the circle method: the last place stays put and the others move round it
             int one = (turn + i) % half;
             int other = i == 0 ? half : (turn + half - i) % half;
+            if (one >= places || other >= places) {
+                continue; // drawn against the place that isn't there
+            }
             // alternating who is at home keeps long runs of home or away matches short
             boolean oneAtHome = (i == 0 ? turn % 2 == 0 : i % 2 == 0) != returnMatch;
             pairings.add(oneAtHome ? new Pairing(one, other) : new Pairing(other, one));

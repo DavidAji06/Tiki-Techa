@@ -18,7 +18,7 @@ import { clickPoint, setTheme, useTheme } from "@/lib/theme";
 const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Club", icon: "club" },
   { href: "/squad", label: "Squad", icon: "squad" },
-  { href: "/league", label: "League", icon: "league" },
+  { href: "/league", label: "Leagues", icon: "league" },
   { href: "/matches", label: "Play", icon: "play" },
   { href: "/players", label: "Market", icon: "market" },
   { href: "/fixtures", label: "Fixtures", icon: "fixtures" },

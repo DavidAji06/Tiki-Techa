@@ -12,6 +12,7 @@ import { Club } from "@/context/ClubContext";
 import { AI_LEVELS } from "@/lib/ai";
 import { apiUrl } from "@/lib/api";
 import { formation, ordinal } from "@/lib/positions";
+import { LeagueRow } from "@/types/league";
 import { HeadToHead } from "@/types/match";
 import { Player } from "@/types/player";
 import { SquadDetail } from "@/types/squad";
@@ -46,7 +47,7 @@ export default function Versus({ club, me, opponent, onDecide }: {
   }, [onDecide]);
 
   const mySide = { name: me, xi: club.players.filter((p) => p.starting), note: "You" };
-  const theirSide = { name: opponent.username, xi: their?.players.filter((p) => p.starting) ?? [], note: their?.summary.difficulty ? `${AI_LEVELS[their.summary.difficulty].label} AI manager` : standing(club, opponent.squadId) };
+  const theirSide = { name: opponent.username, xi: their?.players.filter((p) => p.starting) ?? [], note: their?.summary.difficulty ? `${AI_LEVELS[their.summary.difficulty].label} AI manager` : standing(club.league?.table, opponent.squadId) };
   const [left, right] = home ? [mySide, theirSide] : [theirSide, mySide];
   const meetings = record ? record.won + record.drawn + record.lost : 0;
 
@@ -83,8 +84,8 @@ export default function Versus({ club, me, opponent, onDecide }: {
   );
 }
 
-export function standing(club: Club, squadId: number) {
-  const place = (club.league?.table.findIndex((r) => r.squadId === squadId) ?? -1) + 1;
+export function standing(table: LeagueRow[] | undefined, squadId: number) {
+  const place = (table?.findIndex((r) => r.squadId === squadId) ?? -1) + 1;
   return place ? `${ordinal(place)} in the league` : "manager";
 }
 

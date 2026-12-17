@@ -41,8 +41,12 @@ public class Match {
     @Column(name = "type")
     private MatchType type;
 
-    /** The real gameweek a league match belongs to. */
+    /** The real gameweek a league match belongs to; null in a league that plays every evening. */
     private Integer gameweek;
+
+    /** Which private league it was played in, or null. Only an id: its name is its members' business. */
+    @Column(name = "private_league_id")
+    private Long privateLeagueId;
 
     // what the score came from, after the game plans; only league matches have these
     @Column(name = "home_attack")
@@ -62,6 +66,8 @@ public class Match {
 
     public MatchType getType() { return type; }
     public void setType(MatchType type) { this.type = type; }
+    public Long getPrivateLeagueId() { return privateLeagueId; }
+    public void setPrivateLeagueId(Long privateLeagueId) { this.privateLeagueId = privateLeagueId; }
     public Integer getGameweek() { return gameweek; }
     public void setGameweek(Integer gameweek) { this.gameweek = gameweek; }
     public Double getHomeAttack() { return homeAttack; }
@@ -83,7 +89,7 @@ public class Match {
         this.awayPlan = plan;
     }
 
-    /** Whether this match moved market prices. Only league matches with a real manager in them do. */
+    /** Whether this match moved market prices. Only colour league matches with a real manager in them do. */
     @Column(name = "prices_updated", nullable = false, columnDefinition = "boolean not null default false")
     private boolean pricesUpdated;
 

@@ -15,6 +15,7 @@ import { apiUrl } from "@/lib/api";
 import { fromMySide, isWatched, markWatched, withSides } from "@/lib/match";
 import { MATCH_TYPES, PLANS, worth } from "@/lib/matchTypes";
 import { getPositionLabel, ordinal } from "@/lib/positions";
+import { findFixture, roundName } from "@/lib/privateLeagues";
 import { Match, MatchEvent, Performance } from "@/types/match";
 
 export default function MatchPage() {
@@ -22,7 +23,7 @@ export default function MatchPage() {
   return (
     <ClubGate title="Match">
       {(club) => {
-        const match = club.matches.find((m) => m.id === id) ?? club.league?.fixtures.find((f) => f.match?.id === id)?.match;
+        const match = club.matches.find((m) => m.id === id) ?? findFixture(club, (f) => f.match?.id === id)?.fixture.match;
         if (!match) return <Page><Panel><EmptyState title="Match not found" action={<Link href="/matches" className="btn">See my matches</Link>}>Only your 20 most recent matches can be replayed.</EmptyState></Panel></Page>;
         return <Loader key={id} match={match} club={club} />;
       }}
@@ -59,6 +60,8 @@ const END = FULL_TIME + 6;
 
 function MatchCentre({ match, club, events, performances, failed }: { match: Match; club: Club; events: MatchEvent[]; performances: Performance[]; failed: boolean }) {
   const me = club.squad.id;
+  const league = club.privateLeagues.find((l) => l.id === match.privateLeagueId);
+  const round = findFixture(club, (f) => f.match?.id === match.id);
   const view = fromMySide(match, me);
   const sided = useMemo(() => withSides(match, events, me, new Set(club.players.map((p) => p.player.id))), [match, events, me, club.players]);
   const ordered = useMemo(() => sided ?? [...events].sort((a, b) => a.minute - b.minute), [sided, events]);
@@ -107,7 +110,7 @@ function MatchCentre({ match, club, events, performances, failed }: { match: Mat
 
   return (
     <Page>
-      <div className="mb-4 flex items-center justify-between gap-4"><Link href={match.type ? "/fixtures" : "/matches"} className="link">{match.type ? "All fixtures" : "All matches"}</Link><span className="flex items-center gap-3 text-dim">{match.gameweek && `Gameweek ${match.gameweek}`}<Kind match={match} /></span></div>
+      <div className="mb-4 flex items-center justify-between gap-4"><Link href={league ? `/leagues/${league.id}` : match.type && !match.privateLeagueId ? "/fixtures" : "/matches"} className="link">{league ? league.name : match.type && !match.privateLeagueId ? "All fixtures" : "All matches"}</Link><span className="flex items-center gap-3 text-dim">{round ? roundName(round.fixture, round.league) : match.gameweek && `Gameweek ${match.gameweek}`}<Kind match={match} /></span></div>
       <section className="panel relative overflow-hidden">
         {/* at full time the scoreboard takes the winner's colours, from their side */}
         <div className={`absolute inset-0 transition-opacity duration-1000 ${winner ? "opacity-35" : "opacity-0"}`} aria-hidden="true"
@@ -270,17 +273,20 @@ function Why({ match, home, outcome }: { match: Match; home: boolean; outcome: "
 function Aftermath({ match, club, performances, outcome }: { match: Match; club: Club; performances: Performance[]; outcome: "W" | "D" | "L" }) {
   const { home } = fromMySide(match, club.squad.id);
   const points = { W: 3, D: 1, L: 0 }[outcome];
-  const place = (club.league?.table.findIndex((r) => r.squadId === club.squad.id) ?? -1) + 1;
+  const league = club.privateLeagues.find((l) => l.id === match.privateLeagueId);
+  // a private league's table belongs to its newest season, which may not be the one this match was in
+  const table = league ? (league.season?.fixtures.some((f) => f.match?.id === match.id) ? league.season.table : undefined) : match.privateLeagueId ? undefined : club.league?.joined ? club.league.table : undefined;
+  const place = (table?.findIndex((r) => r.squadId === club.squad.id) ?? -1) + 1;
   const changes = performances.filter((p) => p.homeSide === home && Number(p.priceChange)).map((p) => ({ player: p.player, change: Number(p.priceChange) })).sort((a, b) => b.change - a.change);
   return (
     <div className="grid gap-4">
       <Panel title={{ W: "You won", D: "You drew", L: "You lost" }[outcome]} action={match.type && <span className="font-display text-2xl font-bold text-turf">{points ? `+${points} ${points === 1 ? "point" : "points"}` : "No points"}</span>}>
-        <p className="text-dim">{match.type ? <>{place > 0 && club.league?.joined && `You're ${ordinal(place)} in the league now. `}<Link href="/league" className="link">See the table</Link></> : match.league ? "This match was part of the old league, before the sides were formed." : "Friendlies don't affect the league table."}</p>
+        <p className="text-dim">{match.type ? match.privateLeagueId && !league ? "This match was in a private league you've since left." : <>{place > 0 && `You're ${ordinal(place)} in ${league ? league.name : "the league"} now. `}<Link href={league ? `/leagues/${league.id}` : "/league"} className="link">See the table</Link></> : match.league ? "This match was part of the old league, before the sides were formed." : "Friendlies don't affect the league table."}</p>
       </Panel>
       <Panel title="Player prices">
         {changes.length ? (
           <ul>{changes.map((c) => <li key={c.player.id} className="flex items-center justify-between gap-4 border-t border-line py-2.5 first:border-t-0"><span className="min-w-0 truncate font-semibold">{c.player.name}</span><Change value={c.change} /></li>)}</ul>
-        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : match.league ? "This match didn't move any prices." : "Friendlies don't move prices."}</p>}
+        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : match.privateLeagueId ? "Private leagues don't move prices." : match.league ? "This match didn't move any prices." : "Friendlies don't move prices."}</p>}
       </Panel>
     </div>
   );

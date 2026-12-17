@@ -13,9 +13,9 @@ public interface MatchPerformanceRepository extends JpaRepository<MatchPerforman
     /** Best first; the first one is the player of the match. */
     List<MatchPerformance> findByMatchIdOrderByRatingDescGoalsDescAssistsDescIdAsc(Long matchId);
 
-    /** The ratings of everyone a squad started in its latest colour league matches, newest match first. */
+    /** The ratings of everyone a squad started in its latest matches in one private league, or in the colour leagues if that is 0. Newest match first. */
     @Query("select new com.tikitecha.backend.dto.PlayerRating(p.player.id, p.rating) from MatchPerformance p join p.match m "
-            + "where m.type is not null and ((p.homeSide = true and m.homeSquad.id = :squadId) "
+            + "where m.type is not null and coalesce(m.privateLeagueId, 0) = :privateLeagueId and ((p.homeSide = true and m.homeSquad.id = :squadId) "
             + "or (p.homeSide = false and m.awaySquad.id = :squadId)) order by m.playedAt desc, m.id desc limit 110")
-    List<PlayerRating> findLeagueRatings(@Param("squadId") Long squadId);
+    List<PlayerRating> findLeagueRatings(@Param("squadId") Long squadId, @Param("privateLeagueId") long privateLeagueId);
 }

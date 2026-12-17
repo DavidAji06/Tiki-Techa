@@ -11,7 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 /**
- * One of the twenty places in a league. Points and fixtures belong to the place, not to whoever holds it,
+ * One of the places in a league. Points and fixtures belong to the place, not to whoever holds it,
  * so a new manager who takes over from an AI manager carries on from where that one stood.
  */
 @Entity
@@ -26,7 +26,7 @@ public class LeaguePlace {
     @JoinColumn(name = "league_id", nullable = false)
     private League league;
 
-    /** 0 to 19; decides the fixtures (see FixtureList). */
+    /** Counting from 0; decides the fixtures (see FixtureList). */
     @Column(nullable = false)
     private int slot;
 

@@ -3,7 +3,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { apiUrl } from "@/lib/api";
-import { League, NextGameweek, PriceMovement } from "@/types/league";
+import { League, NextGameweek, PriceMovement, PrivateLeague } from "@/types/league";
 import { Match } from "@/types/match";
 import { PlayerGameweek } from "@/types/player";
 import { SquadPlayerEntry, Squad, SquadResponse, SquadSummary } from "@/types/squad";
@@ -15,6 +15,8 @@ export interface Club {
   matches: Match[];
   /** null between seasons, or if it couldn't be loaded; everything else still works */
   league: League | null;
+  /** the leagues I joined with a code, oldest first */
+  privateLeagues: PrivateLeague[];
   /** net price change per player over the last 7 days, or null if it couldn't be loaded */
   movements: Map<number, number> | null;
   /** each of my players' last few real gameweeks, oldest first; empty if they couldn't be loaded */
@@ -46,10 +48,11 @@ async function load(fetcher: Fetcher): Promise<State> {
     if (!res.ok) throw new Error(`The server answered with status ${res.status}.`);
     const mine = (await res.json()) as SquadResponse;
     const ids = mine.players.map((p) => p.player.id);
-    const [squads, matches, league, movements, gameweeks, nextGameweek] = await Promise.all([
+    const [squads, matches, league, privateLeagues, movements, gameweeks, nextGameweek] = await Promise.all([
       optional<SquadSummary[]>(fetcher, "/api/squads"),
       optional<Match[]>(fetcher, "/api/matches/me"),
       optional<League>(fetcher, "/api/league"),
+      optional<PrivateLeague[]>(fetcher, "/api/private-leagues"),
       optional<PriceMovement[]>(fetcher, "/api/players/price-movements?days=7"),
       ids.length ? optional<PlayerGameweek[]>(fetcher, `/api/players/gameweeks?ids=${ids}`) : null,
       optional<NextGameweek>(fetcher, "/api/fixtures/next-gameweek"),
@@ -61,6 +64,7 @@ async function load(fetcher: Fetcher): Promise<State> {
         squads: squads ?? [],
         matches: matches ?? [],
         league,
+        privateLeagues: privateLeagues ?? [],
         movements: movements && new Map(movements.map((m) => [m.playerId, Number(m.delta)])),
         gameweeks: new Map(ids.map((id) => [id, gameweeks?.filter((w) => w.playerId === id) ?? []])),
         nextGameweek,

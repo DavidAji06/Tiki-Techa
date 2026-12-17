@@ -43,10 +43,11 @@ public class LeagueService {
     public record SeasonInfo(int number, int firstGameweek, int lastGameweek, OffsetDateTime startsAt) {}
 
     /**
-     * One of my league matches.
+     * One of my matches in a colour or private league.
      *
-     * @param deadline when my XI, captain and game plan are locked: the gameweek's first real kick-off. A Season
-     *                 Match is played there and then
+     * @param gameweek the matchday, in a league that plays every evening
+     * @param deadline when my XI, captain and game plan are locked: the gameweek's first real kick-off, or that
+     *                 evening's. A Season Match is played there and then
      * @param lastKickoff the gameweek's last real kick-off; a Gameweek Match is played once that match is over
      * @param match the result, or null. An AI manager played it if I took over the place later
      */
@@ -95,7 +96,7 @@ public class LeagueService {
                     .map(f -> info(f, place, gameweeks)).toList()).orElse(List.of());
             return new LeagueInfo(new SeasonInfo(season.getNumber(), season.getFirstGameweek(), season.getLastGameweek(),
                     first == null ? null : first.firstKickoff()), l.getColours(), l.getDivision(), mine.isPresent(),
-                    seasonService.table(l), fixtures, leagueMatchService.clubForm(squad));
+                    seasonService.table(l), fixtures, leagueMatchService.clubForm(squad, null));
         });
     }
 
@@ -105,17 +106,25 @@ public class LeagueService {
                         .reduce((first, last) -> last));
     }
 
-    private Map<Integer, GameweekWindow> gameweeks() {
+    Map<Integer, GameweekWindow> gameweeks() {
         return realFixtureRepository.findGameweeks().stream().collect(Collectors.toMap(GameweekWindow::gameweek, w -> w));
     }
 
-    private static FixtureInfo info(LeagueFixture f, LeaguePlace mine, Map<Integer, GameweekWindow> gameweeks) {
+    static FixtureInfo info(LeagueFixture f, LeaguePlace mine, Map<Integer, GameweekWindow> gameweeks) {
         boolean home = f.getHome().getId().equals(mine.getId());
         Squad opponent = (home ? f.getAway() : f.getHome()).getSquad();
         GameweekWindow window = gameweeks.get(f.getGameweek());
         return new FixtureInfo(f.getId(), f.getGameweek(), f.getType(), home, opponent.getId(), opponent.getUser().getUsername(),
-                opponent.isAi(), window == null ? null : window.firstKickoff(), window == null ? null : window.lastKickoff(),
+                opponent.isAi(), deadline(f, gameweeks), window == null || f.getKickoff() != null ? null : window.lastKickoff(),
                 f.isLocked(), home ? f.getHomePlan() : f.getAwayPlan(), f.getMatch());
+    }
+
+    private static OffsetDateTime deadline(LeagueFixture f, Map<Integer, GameweekWindow> gameweeks) {
+        if (f.getKickoff() != null) {
+            return f.getKickoff();
+        }
+        GameweekWindow window = gameweeks.get(f.getGameweek());
+        return window == null ? null : window.firstKickoff();
     }
 
     /** Both sides of one of my fixtures, with the number that counts for each starter. Empty if it isn't mine. */
@@ -131,8 +140,8 @@ public class LeagueService {
             return false;
         }
         LeagueFixture fixture = found.get().fixture();
-        GameweekWindow window = gameweeks().get(fixture.getGameweek());
-        if (fixture.isLocked() || window != null && !window.firstKickoff().isAfter(OffsetDateTime.now())) {
+        OffsetDateTime deadline = deadline(fixture, gameweeks());
+        if (fixture.isLocked() || deadline != null && !deadline.isAfter(OffsetDateTime.now())) {
             throw new IllegalStateException("The deadline has passed, so this game plan can't change");
         }
         // one column at a time: the opponent may be choosing theirs at this very moment

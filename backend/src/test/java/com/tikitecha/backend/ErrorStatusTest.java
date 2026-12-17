@@ -52,6 +52,8 @@ class ErrorStatusTest {
         assertEquals(401, get("/api/account", false));
         assertEquals(401, get("/api/league", false));
         assertEquals(404, get("/api/league", true));
+        assertEquals(401, get("/api/private-leagues", false));
+        assertEquals(200, get("/api/private-leagues", true));
         assertEquals(401, get("/api/nope", false));
         assertEquals(401, get("/error", false));
     }
