@@ -130,7 +130,7 @@ docker compose up -d
 cd data-pipeline
 python -m venv venv
 source venv/Scripts/activate   # git bash on Windows
-pip install psycopg2-binary requests scikit-learn pandas joblib fastapi uvicorn
+pip install -r requirements.txt
 python train_valuation_model.py   # trains and saves valuation_model.joblib (run once, or after refreshing player_gameweek_history.csv)
 uvicorn valuation_service:app --port 8000
 ```
@@ -157,6 +157,17 @@ npm install
 npm run dev
 ```
 Visit `http://localhost:3000/players`.
+
+## Hosting
+
+`docker-compose.prod.yml` runs everything on one server (built for ARM or x86): Caddy for HTTPS, the frontend, the backend, the valuation service and PostgreSQL. Only Caddy is reachable from outside.
+
+```bash
+cp .env.example .env   # set POSTGRES_PASSWORD, JWT_SECRET and DOMAIN
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml run --rm valuation python ingest.py   # load the players
+```
+The site and API share one address, so `NEXT_PUBLIC_API_URL` is built empty and the browser calls `/api` directly.
 
 ## API Overview
 

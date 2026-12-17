@@ -1,0 +1,9 @@
+# scikit-learn must match the version that saved valuation_model.joblib; retrain after changing it
+scikit-learn==1.9.1
+joblib==1.6.0
+numpy==2.5.3
+pandas==3.0.6
+fastapi==0.141.1
+uvicorn==0.54.0
+psycopg2-binary==2.9.12
+requests==2.34.2

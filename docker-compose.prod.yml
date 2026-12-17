@@ -1,0 +1,56 @@
+# The whole app on one server:  docker compose -f docker-compose.prod.yml up -d --build
+# Only Caddy is reachable from outside; everything else talks over the private network.
+name: tiki-techa-prod
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [frontend, backend]
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tikitecha
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      VALUATION_SERVICE_URL: http://valuation:8000
+      CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  valuation:
+    build: ./data-pipeline
+    restart: unless-stopped
+    environment: # used by ingest.py, which runs from this same image
+      DB_HOST: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tikitecha
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tikitecha"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+  caddy_data:

@@ -1,3 +1,5 @@
+import os
+
 import requests
 import psycopg2
 from datetime import datetime
@@ -172,7 +174,7 @@ def main():
     fixtures = fixtures_response.json()
 
     conn = psycopg2.connect(
-        host="localhost",
+        host=os.environ.get("DB_HOST", "localhost"),
         port=5432,
         dbname="tikitecha",
         user="postgres",
