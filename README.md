@@ -48,6 +48,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Sensitive fields (password hashes) excluded from all API responses via `@JsonIgnore`
 - Registration input validated (username 3–30 of letters, digits, `_ . -`; password 8 characters to BCrypt's 72-byte limit); duplicate usernames, and duplicate squads for one user, are rejected by database unique constraints, so even simultaneous requests get a clean 409
 - Missing, invalid or expired tokens get a 401; the frontend then logs the user out and returns them to the login page with a "session expired" message
+- **Colours**: every manager belongs to Tempo, Riot or Bastion, picked when registering (older accounts pick at their next login). They change the accent colour, crest edge and, later, which league you play in, but never how strong a squad is
 - Frontend: `/register` and `/login` pages, JWT stored client-side and attached automatically to authenticated requests
 
 **Data Pipeline**
@@ -182,13 +183,15 @@ The `ingest` service loads the players a few minutes after the first start and r
 
 | Method | Endpoint                     | Auth required | Description                                   |
 |--------|-------------------------------|:--------------:|------------------------------------------------|
-| POST   | `/api/auth/register`          | No             | Create a new user account                      |
+| POST   | `/api/auth/register`          | No             | Create a new user account: `username`, `password` and `colours` (`TEMPO`, `RIOT` or `BASTION`) |
 | POST   | `/api/auth/login`             | No             | Authenticate and receive a JWT                  |
 | GET    | `/api/players`                | No             | List players, optionally filtered by `positionId`, `teamId`, `maxCost` |
 | GET    | `/api/players/price-movements`| No             | Net price change per player over the last `days` (default 7) |
 | GET    | `/api/players/form`           | No             | Every player's recent gameweeks added up: points, appearances, gameweeks |
 | GET    | `/api/players/gameweeks`      | No             | The last five real gameweeks of the players in `ids` (comma-separated), oldest first |
 | GET    | `/api/health`                 | No             | Backend + database connectivity check           |
+| GET    | `/api/account`                | Yes            | The authenticated user's username and colours (null until picked) |
+| PUT    | `/api/account/colours`        | Yes            | Pick or change `colours` |
 | POST   | `/api/squads`                 | Yes            | Create a squad for the authenticated user       |
 | GET    | `/api/squads`                 | Yes            | List every squad (manager, AI level, player count, ratings, whether it has a valid XI) for choosing an opponent |
 | GET    | `/api/squads/{id}`            | Yes            | View any manager's squad (players and starting XI) |

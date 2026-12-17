@@ -50,12 +50,17 @@ public class AuthController {
             return ResponseEntity.status(400).body(invalid);
         }
 
+        if (request.getColours() == null) {
+            return ResponseEntity.status(400).body("Pick your colours: Tempo, Riot or Bastion");
+        }
+
         if (userRepository.findByUsername(request.getUsername()).isPresent()) {
             return ResponseEntity.status(409).body("Username already taken");
         }
 
         String hash = passwordEncoder.encode(request.getPassword());
         User user = new User(request.getUsername(), hash);
+        user.setColours(request.getColours());
         try {
             userRepository.save(user);
         } catch (DataIntegrityViolationException e) {

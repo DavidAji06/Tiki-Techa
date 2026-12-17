@@ -3,13 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import ColoursPicker from "@/components/ColoursPicker";
 import Crest from "@/components/Crest";
 import { useAuth } from "@/context/AuthContext";
 import { apiUrl, errorText } from "@/lib/api";
+import { COLOURS, Colours } from "@/lib/colours";
 
 export default function RegisterPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [colours, setColours] = useState<Colours | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
@@ -24,7 +27,7 @@ export default function RegisterPage() {
       const response = await fetch(apiUrl("/api/auth/register"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, colours }),
       });
 
       if (!response.ok) {
@@ -51,11 +54,11 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md px-4 py-10 sm:py-16">
+    <div className="mx-auto max-w-2xl px-4 py-10 sm:py-16" data-colours={colours ?? undefined}>
       <h1>Start a club</h1>
       <p className="mt-3 text-dim">Pick a username. Other managers will see it, and your crest is made from it.</p>
       <form onSubmit={handleSubmit} className="mt-8 grid gap-5">
-        <div className="flex items-center gap-4" aria-hidden="true"><Crest name={username || "new club"} size={88} /><span className="min-w-0 truncate font-display text-4xl font-extrabold">{username || "Your name"}</span></div>
+        <div className="flex items-center gap-4" aria-hidden="true"><Crest name={username || "new club"} size={88} colours={colours} /><span className="min-w-0 truncate font-display text-4xl font-extrabold">{username || "Your name"}</span></div>
         <div>
           <label htmlFor="username" className="mb-1 block font-semibold">Username</label>
           <input id="username" className="field" type="text" autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required minLength={3} maxLength={30} pattern="[A-Za-z0-9_.\-]+" />
@@ -66,8 +69,13 @@ export default function RegisterPage() {
           <input id="password" className="field" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
           <p className="mt-1 text-sm text-dim">At least 8 characters.</p>
         </div>
+        <div>
+          <h2>Pick your colours</h2>
+          <p className="mb-3 mt-1 text-dim">They decide how your game looks and which league you play in. None is stronger than the others.</p>
+          <ColoursPicker value={colours} onChange={setColours} />
+        </div>
         {error && <p role="alert" className="text-down">{error}</p>}
-        <button type="submit" className="btn" disabled={loading}>{loading ? "Creating your club" : "Create account"}</button>
+        <button type="submit" className="btn" disabled={loading}>{loading ? "Creating your club" : colours ? `Join ${COLOURS[colours].name}` : "Create account"}</button>
       </form>
       <p className="mt-6 text-dim">Already have a club? <Link href="/login" className="link">Log in</Link></p>
     </div>

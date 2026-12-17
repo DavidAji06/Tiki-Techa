@@ -4,6 +4,8 @@ import java.time.LocalDateTime;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -28,6 +30,11 @@ public class User {
     @Column(nullable = false)
     final LocalDateTime createdAt = LocalDateTime.now();
 
+    /** null until chosen: accounts from before colours existed pick theirs at their next login. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "colours")
+    private Colours colours;
+
     /** Never matches a BCrypt hash, so nobody can log in to the account. */
     private static final String NO_LOGIN = "!";
 
@@ -45,6 +52,9 @@ public class User {
 
     public void disableLogin() { this.passwordHash = NO_LOGIN; }
     public boolean canLogIn() { return !NO_LOGIN.equals(passwordHash); }
+
+    public Colours getColours() { return colours; }
+    public void setColours(Colours colours) { this.colours = colours; }
 
     public Long getId() { return id; }
     public String getUsername() { return username; }

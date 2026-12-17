@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import ClubGate from "@/components/ClubGate";
+import ChooseColours from "@/components/ChooseColours";
 import { Page, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useClub } from "@/context/ClubContext";
@@ -18,6 +19,10 @@ export default function SettingsPage() {
         <Page>
           <h1 className="mb-6">Settings</h1>
           <div className="grid max-w-2xl gap-4">
+            <Panel title="Your colours">
+              <p className="mb-4 text-dim">You can change sides for now. Once the first season starts, you&apos;ll be able to switch only between seasons.</p>
+              <ChooseColours />
+            </Panel>
             <Panel title="Appearance">
               <div className="flex gap-2" role="group" aria-label="Theme">
                 {(["dark", "light"] as const).map((t) => <button key={t} aria-pressed={theme === t} className={`btn ${theme === t ? "" : "btn-quiet"}`} onClick={(e) => setTheme(t, clickPoint(e))}>{t === "dark" ? "Dark" : "Light"}</button>)}

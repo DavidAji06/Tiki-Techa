@@ -3,11 +3,16 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useState } from "react";
+import ChooseColours from "@/components/ChooseColours";
+import ColoursBadge from "@/components/ColoursBadge";
 import Crest from "@/components/Crest";
 import Icon, { IconName } from "@/components/Icon";
+import { useAccount } from "@/context/AccountContext";
 import { useAuth } from "@/context/AuthContext";
+import { Page } from "@/components/ui";
 import { useClub } from "@/context/ClubContext";
 import { formatPrice } from "@/lib/api";
+import { COLOURS } from "@/lib/colours";
 import { clickPoint, setTheme, useTheme } from "@/lib/theme";
 
 const NAV: { href: string; label: string; icon: IconName }[] = [
@@ -41,11 +46,25 @@ function ThemeButton() {
   );
 }
 
+/** Accounts from before colours existed choose theirs before carrying on. */
+function PickFirst() {
+  return (
+    <Page>
+      <div className="max-w-3xl">
+        <h1>Pick your colours</h1>
+        <p className="mb-6 mt-2 max-w-[60ch] text-dim">Every manager now belongs to Tempo, Riot or Bastion. Your colours decide how your game looks and which league you play in. None is stronger than the others, and your squad stays as it is.</p>
+        <ChooseColours />
+      </div>
+    </Page>
+  );
+}
+
 export default function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { token, username, demo, ready, logout } = useAuth();
   const { state } = useClub();
+  const { colours } = useAccount();
   const [moreOpen, setMoreOpen] = useState(false);
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
@@ -87,8 +106,9 @@ export default function Shell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="border-t border-line p-3">
+          {colours && <Link href="/settings" className="mb-3 flex items-center gap-3 rounded-md px-2 py-1 font-semibold text-turf hover:bg-raised"><ColoursBadge colours={colours} />{COLOURS[colours].name}</Link>}
           <div className="flex items-center gap-3 px-2">
-            <Crest name={username ?? "?"} size={38} />
+            <Crest name={username ?? "?"} size={38} colours={colours} />
             <div className="min-w-0 flex-1">
               <div className="truncate font-semibold">{username}</div>
               <div className="truncate text-sm text-dim">{state.status === "ready" ? `${formatPrice(state.club.squad.budgetRemaining)} to spend` : "Manager"}</div>
@@ -110,7 +130,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             You&apos;re in the demo club. The players and rivals are invented, and nothing is saved to the server.
           </p>
         )}
-        <main id="content" tabIndex={-1} className="outline-none">{children}</main>
+        <main id="content" tabIndex={-1} className="outline-none">{colours === null ? <PickFirst /> : children}</main>
       </div>
 
       {moreOpen && (

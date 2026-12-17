@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.tikitecha.backend.dto.SetLineupRequest;
 import com.tikitecha.backend.model.AiDifficulty;
+import com.tikitecha.backend.model.Colours;
 import com.tikitecha.backend.model.Player;
 import com.tikitecha.backend.model.Squad;
 import com.tikitecha.backend.model.SquadPlayer;
@@ -46,7 +47,7 @@ public class SquadController {
     private final AiManagerService aiManagerService;
 
     /** One row of the opponent list. The ratings are those of the saved XI, 0 if it isn't ready to play. */
-    public record SquadSummary(Long id, String username, boolean ai, AiDifficulty difficulty, int playerCount,
+    public record SquadSummary(Long id, String username, Colours colours, boolean ai, AiDifficulty difficulty, int playerCount,
                                boolean readyToPlay, double attackRating, double defenseRating) {}
 
     /** Another manager's squad as anyone may see it: no budget and no purchase prices. */
@@ -113,7 +114,7 @@ public class SquadController {
     private static SquadSummary summarise(Squad squad, List<SquadPlayer> players) {
         List<SquadPlayer> starters = players.stream().filter(SquadPlayer::isStarting).toList();
         boolean ready = LineupRules.isValidStartingXI(starters);
-        return new SquadSummary(squad.getId(), squad.getUser().getUsername(), squad.isAi(), squad.getAiDifficulty(),
+        return new SquadSummary(squad.getId(), squad.getUser().getUsername(), squad.getUser().getColours(), squad.isAi(), squad.getAiDifficulty(),
                 players.size(), ready,
                 ready ? MatchService.calculateAttackRating(starters) : 0,
                 ready ? MatchService.calculateDefenseRating(starters) : 0);

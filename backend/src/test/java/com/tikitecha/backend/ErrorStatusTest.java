@@ -49,6 +49,7 @@ class ErrorStatusTest {
     @Test
     void protectedPathsStillNeedALogin() throws Exception {
         assertEquals(401, get("/api/squads/me", false));
+        assertEquals(401, get("/api/account", false));
         assertEquals(401, get("/api/nope", false));
         assertEquals(401, get("/error", false));
     }
@@ -57,5 +58,6 @@ class ErrorStatusTest {
     void tokenForADeletedAccountIsUnauthorized() throws Exception {
         assertEquals(401, get("/api/squads/me", true));
         assertEquals(401, get("/api/transfers", true));
+        assertEquals(401, get("/api/account", true));
     }
 }

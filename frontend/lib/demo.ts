@@ -8,6 +8,7 @@ import { SQUAD_LIMITS, startingXIProblem } from "@/lib/positions";
 import { LeagueRow, NextGameweek } from "@/types/league";
 import { HeadToHead, Match, MatchEvent, Performance } from "@/types/match";
 import { Player, PlayerGameweek } from "@/types/player";
+import { Colours, COLOUR_KEYS } from "@/lib/colours";
 import { AiLevel, SquadSummary } from "@/types/squad";
 import { Transaction } from "@/types/transaction";
 
@@ -36,6 +37,7 @@ const tenth = (n: number) => Math.round(n * 10) / 10;
 
 interface DemoSquad { id: number; username: string; difficulty: AiLevel | null; budget: number; players: { id: number; bought: number; starting: boolean; captain: boolean }[] }
 interface State {
+  colours: Colours;
   players: Player[];
   squads: DemoSquad[];
   matches: Match[];
@@ -186,7 +188,7 @@ function create(): State {
     ...RIVALS.map((r, i) => makeSquad(i + 2, r, null, 0.5 + rand() * 0.35, players, rand, 3)),
     ...AIS.map(([level, name, quality], i) => makeSquad(90 + i, name, level, quality, players, rand)),
   ];
-  const s: State = { players, squads, matches: [], events: {}, performances: {}, movements: {}, transactions: [], nextId: 1 };
+  const s: State = { colours: "TEMPO", players, squads, matches: [], events: {}, performances: {}, movements: {}, transactions: [], nextId: 1 };
   const humans = squads.filter((q) => !q.difficulty);
   const pairs = humans.flatMap((h) => humans.filter((a) => a !== h).map((a) => [h, a] as const)).sort(() => rand() - 0.5);
   const now = Date.now();
@@ -202,7 +204,7 @@ function create(): State {
   return s;
 }
 
-const KEY = "demo-club-v3";
+const KEY = "demo-club-v4";
 let state: State | null = null;
 function current(): State {
   if (state) return state;
@@ -259,6 +261,9 @@ function nextGameweek(): NextGameweek {
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+/** The visitor's own choice, and an even spread for everyone else. */
+const sideOf = (s: State, q: DemoSquad): Colours | null => (q.id === MY_ID ? s.colours : q.difficulty ? null : COLOUR_KEYS[q.id % 3]);
+
 const text = (body: string, status = 200) => new Response(body, { status });
 
 export async function demoFetch(input: string, init: RequestInit = {}): Promise<Response> {
@@ -273,6 +278,12 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
   const startOfDay = new Date(new Date().toDateString());
   const pricesLeft = () => !s.matches.some((m) => m.pricesUpdated && m.initiatedBySquadId === MY_ID && new Date(m.playedAt) >= startOfDay);
 
+  if (path === "/api/account") return json({ username: me.username, colours: s.colours });
+  if (path === "/api/account/colours") {
+    s.colours = body.colours;
+    persist();
+    return json({ username: me.username, colours: s.colours });
+  }
   if (init.method === "POST" || init.method === "PATCH") {
     if (path === "/api/transfers/buy") {
       const p = player(body.playerId);
@@ -330,7 +341,7 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
   if (path === "/api/players/price-movements") return json(Object.entries(s.movements).filter(([, d]) => d !== 0).map(([id, delta]) => ({ playerId: Number(id), delta })));
   const summary = (q: DemoSquad): SquadSummary => {
     const r = ready(q) ? ratings(q.players.filter((p) => p.starting).map((p) => player(p.id)!), captainOf(q)) : { attack: 0, defence: 0 };
-    return { id: q.id, username: q.username, ai: q.difficulty !== null, difficulty: q.difficulty, playerCount: q.players.length, readyToPlay: ready(q), attackRating: r.attack, defenseRating: r.defence };
+    return { id: q.id, username: q.username, colours: sideOf(s, q), ai: q.difficulty !== null, difficulty: q.difficulty, playerCount: q.players.length, readyToPlay: ready(q), attackRating: r.attack, defenseRating: r.defence };
   };
   if (path === "/api/squads") return json(s.squads.map(summary));
   const squadId = path.match(/^\/api\/squads\/(\d+)$/);

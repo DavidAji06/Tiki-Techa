@@ -1,4 +1,8 @@
+"use client";
+
 import { useId } from "react";
+import { useClub } from "@/context/ClubContext";
+import { Colours } from "@/lib/colours";
 
 const COLOURS = ["#3f6b4a", "#8c3b35", "#2f5573", "#a67a2c", "#5b4a78", "#2f6f6a", "#8a5a34", "#4c5a63"];
 
@@ -19,8 +23,10 @@ export function crestColours(name: string): [string, string] {
   return [COLOURS[h % COLOURS.length], COLOURS[(h + 1 + ((h >> 4) % (COLOURS.length - 1))) % COLOURS.length]];
 }
 
-/** Every manager gets a crest, worked out from their username, so it never changes. */
-export default function Crest({ name, size = 40 }: { name: string; size?: number }) {
+/** Every manager gets a crest, worked out from their username, with an edge in their side's colour. */
+export default function Crest({ name, size = 40, colours }: { name: string; size?: number; colours?: Colours | null }) {
+  const { state } = useClub();
+  const side = colours ?? (state.status === "ready" ? state.club.squads.find((s) => s.username === name)?.colours : null);
   const id = useId();
   const h = hash(name);
   const [a, b] = crestColours(name);
@@ -32,13 +38,13 @@ export default function Crest({ name, size = 40 }: { name: string; size?: number
     <path key="chevron" d="M0 18 24 40l24-22v15L24 55 0 33z" />,
   ][(h >> 8) % 5];
   return (
-    <svg viewBox="0 0 48 56" width={(size * 48) / 56} height={size} className="shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 48 56" width={(size * 48) / 56} height={size} className="shrink-0" data-colours={side ?? undefined} aria-hidden="true">
       <clipPath id={id}><path d="M4 3h40v26c0 13-8 20-20 25C12 49 4 42 4 29V3Z" /></clipPath>
       <g clipPath={`url(#${id})`}>
         <path d="M0 0h48v56H0z" fill={a} />
         <g fill={b}>{pattern}</g>
       </g>
-      <path d="M4 3h40v26c0 13-8 20-20 25C12 49 4 42 4 29V3Z" fill="none" stroke="#e9ece4" strokeWidth="2.5" />
+      <path d="M4 3h40v26c0 13-8 20-20 25C12 49 4 42 4 29V3Z" fill="none" stroke={side ? "var(--c-turf)" : "#e9ece4"} strokeWidth={side ? 4 : 2.5} />
       <text x="24" y="33" textAnchor="middle" fontFamily="var(--font-display)" fontWeight="800" fontSize="23" fill="#fff" stroke="#10180f" strokeOpacity=".55" strokeWidth="3" paintOrder="stroke">{initials(name)}</text>
     </svg>
   );

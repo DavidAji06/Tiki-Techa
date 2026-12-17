@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import ClubGate from "@/components/ClubGate";
+import ColoursBadge from "@/components/ColoursBadge";
 import Crest from "@/components/Crest";
 import { Pitch, PlayerToken } from "@/components/Pitch";
 import Ratings from "@/components/Ratings";
@@ -14,6 +15,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Club } from "@/context/ClubContext";
 import { AI_LEVELS } from "@/lib/ai";
 import { apiUrl, formatPrice } from "@/lib/api";
+import { COLOURS } from "@/lib/colours";
 import { formation, ordinal } from "@/lib/positions";
 import { SquadDetail } from "@/types/squad";
 
@@ -64,9 +66,10 @@ function Manager({ detail: { summary, players }, club }: { detail: SquadDetail; 
   return (
     <Page>
       <header className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-4">
-        <Crest name={summary.username} size={96} />
+        <Crest name={summary.username} size={96} colours={summary.colours} />
         <div className="min-w-0">
           <h1 className="break-words">{summary.username}</h1>
+          {summary.colours && <p data-colours={summary.colours} className="mt-2 flex items-center gap-2 font-semibold text-turf"><ColoursBadge colours={summary.colours} size={24} />{COLOURS[summary.colours].name}</p>}
           <p className="mt-2 max-w-[52ch] text-dim">
             {summary.difficulty ? `${AI_LEVELS[summary.difficulty].label} AI manager. ${AI_LEVELS[summary.difficulty].blurb}` : isMe ? "This is how other managers see you." : position ? `${ordinal(position)} in the league` : "Not in the league yet"}
           </p>

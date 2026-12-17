@@ -8,6 +8,7 @@ import ClubGate, { CreateSquad } from "@/components/ClubGate";
 import Crest from "@/components/Crest";
 import Icon from "@/components/Icon";
 import LeagueTable, { signed } from "@/components/LeagueTable";
+import ColoursBadge from "@/components/ColoursBadge";
 import NextGameweek from "@/components/NextGameweek";
 import { Pitch, PlayerToken } from "@/components/Pitch";
 import Results from "@/components/Results";
@@ -18,6 +19,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
 import { AI_LEVELS } from "@/lib/ai";
 import { formatPrice } from "@/lib/api";
+import { COLOURS, COLOUR_KEYS } from "@/lib/colours";
 import { DEMO_TOKEN } from "@/lib/demoToken";
 import { dailyMarketAvailable, fromMySide, startedByMe, streak } from "@/lib/match";
 import { milestones } from "@/lib/milestones";
@@ -61,6 +63,10 @@ function Landing() {
           <Link href="/register" className="btn">Start a club</Link>
           <button className="btn btn-quiet" onClick={() => { login(DEMO_TOKEN); router.push("/"); }}>Try the demo club</button>
         </div>
+        <ul className="mt-10 flex flex-wrap gap-x-6 gap-y-3">
+          {COLOUR_KEYS.map((c) => <li key={c} data-colours={c} className="flex items-center gap-2 font-display text-2xl font-bold text-turf"><ColoursBadge colours={c} size={34} />{COLOURS[c].name}</li>)}
+        </ul>
+        <p className="mt-2 text-sm text-dim">Pick your colours when you join.</p>
       </div>
       <div>
         <Pitch players={EXAMPLE} className="h-[34rem]" token={(p) => <PlayerToken player={p} momentum={momentum} size={54} />} />

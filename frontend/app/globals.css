@@ -52,6 +52,15 @@
   --c-fwd: #901674;
 }
 
+/* The three sides. Each replaces the accent, so a manager's whole game wears their colours; on a smaller
+   element it only dresses that element. The three stay apart for colour-blind readers in both themes. */
+[data-colours="TEMPO"] { --c-turf: #5aa6f0; --c-on-turf: #0b1826; }
+[data-colours="RIOT"] { --c-turf: #f4694a; --c-on-turf: #260d06; }
+[data-colours="BASTION"] { --c-turf: #e8c24a; --c-on-turf: #231a04; }
+[data-theme="light"][data-colours="TEMPO"], [data-theme="light"] [data-colours="TEMPO"] { --c-turf: #1d5fb0; --c-on-turf: #ffffff; }
+[data-theme="light"][data-colours="RIOT"], [data-theme="light"] [data-colours="RIOT"] { --c-turf: #96160f; --c-on-turf: #ffffff; }
+[data-theme="light"][data-colours="BASTION"], [data-theme="light"] [data-colours="BASTION"] { --c-turf: #886600; --c-on-turf: #ffffff; }
+
 @theme inline {
   --color-ground: var(--c-ground);
   --color-surface: var(--c-surface);
@@ -128,6 +137,15 @@
   :is(.pcard, .slot)[data-pos="2"] { --pos: var(--c-def); }
   :is(.pcard, .slot)[data-pos="3"] { --pos: var(--c-mid); }
   :is(.pcard, .slot)[data-pos="4"] { --pos: var(--c-fwd); }
+  /* one of the three sides on the picker */
+  .colours-card {
+    border: 2px solid var(--c-line); border-radius: 10px; background: var(--c-surface);
+    transition: transform 160ms ease-out, border-color 160ms, background-color 160ms;
+  }
+  .colours-card:hover { border-color: color-mix(in srgb, var(--c-turf) 60%, var(--c-line)); }
+  .colours-card:has(:checked) { border-color: var(--c-turf); background: color-mix(in srgb, var(--c-turf) 14%, var(--c-surface)); transform: translateY(-3px); }
+  .colours-card:has(:focus-visible) { outline: 2px solid var(--c-turf); outline-offset: 3px; }
+
   /* a place in the squad, on the market */
   .slot { border: 1px solid var(--c-line); border-left: 4px solid var(--pos); border-radius: 8px; }
   .slot-empty { border: 1px dashed var(--pos); }
