@@ -28,7 +28,7 @@ export function PlayerToken({ player, momentum, note, selected, dimmed, onPick, 
   );
 }
 
-function CardMarks({ positionId, captain, inForm }: { positionId: number; captain: boolean; inForm?: boolean }) {
+export function CardMarks({ positionId, captain, inForm }: { positionId: number; captain: boolean; inForm?: boolean }) {
   return (
     <span className="absolute inset-x-1.5 top-1 flex items-start justify-between text-xs font-extrabold leading-4" aria-hidden="true">
       <span className="pcard-pos">{getPositionLabel(positionId)}</span>

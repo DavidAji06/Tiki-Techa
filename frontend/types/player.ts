@@ -8,6 +8,14 @@ export interface PlayerGameweek {
   assists: number;
 }
 
+/** One row of GET /api/players/form: those gameweeks added up */
+export interface PlayerForm {
+  playerId: number;
+  points: number;
+  appearances: number;
+  gameweeks: number;
+}
+
 export interface Player {
   id: number;
   name: string;

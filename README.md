@@ -60,7 +60,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 **Player Data API**
 - `GET /api/players` with combinable, optional filtering (position, team, max cost) via JPA Specifications
 - Relational data model (`Team` ← `Player`, `Team` ← `Fixture`) with proper foreign key constraints
-- Frontend: `/players` — paginated listing with live data and a "Buy" action per player
+- Frontend: `/players` — the transfer window. Your 15 squad places sit at the top with each player's profit or loss and a Sell button, and an empty place shows who you can afford for it. Below are the carousel and a wall of player cards, with quick filters (in form, bargains, price rising) and a side panel to sign or sell from
 
 **Squad Builder & Financial Ledger**
 - Full FPL-style 15-player squads (11 starters + 4 bench), backed by a dedicated `SquadPlayer` join entity carrying purchase price and starting status
@@ -111,7 +111,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Drag-and-drop pitch for picking the XI, a 3D player carousel on the market, and a match centre that plays each result out minute by minute. The effects (`components/fx`) are hand-written, with no animation library, and respect the reduced motion setting
 - **Versus screen** before every match: both crests, both XIs facing each other, what a win, draw or defeat would do to your league place, and the head-to-head record. Nothing is played until "Kick off"
 - **After the match**: the winner's colours take over the scoreboard, with goalscorers, player of the match, top ratings and price changes
-- **Movement with a meaning**: league rows, form and prices animate from what you last saw to what is true now (`lib/seen.ts`), and open pages refresh every minute so other managers' results show up by themselves. A countdown runs to the next real gameweek
+- **Movement with a meaning**: league rows, form and prices animate from what you last saw to what is true now (`lib/seen.ts`), and open pages refresh every minute so other managers' results show up by themselves. The date of the next real gameweek is shown on the Club and Fixtures pages
 - **Squad cards**: borders by position (colours checked for colour-blind readers and always labelled), markers for the captain and in-form players (five or more points a week over the last five), and a side panel with stats, price and recent points
 - **Demo club**: "Try the demo club" on the front page runs the whole interface in the browser with invented players (`lib/demo.ts`), with no backend needed
 - Guided home page (step-by-step progress from creating a squad to playing), player search/filter/sort with in-squad and affordability markers, squad page with live formation checks and price changes since purchase, opponent picker and AI match/benchmark on the matches page, match history, and a transfer history page
@@ -186,6 +186,7 @@ The `ingest` service loads the players a few minutes after the first start and r
 | POST   | `/api/auth/login`             | No             | Authenticate and receive a JWT                  |
 | GET    | `/api/players`                | No             | List players, optionally filtered by `positionId`, `teamId`, `maxCost` |
 | GET    | `/api/players/price-movements`| No             | Net price change per player over the last `days` (default 7) |
+| GET    | `/api/players/form`           | No             | Every player's recent gameweeks added up: points, appearances, gameweeks |
 | GET    | `/api/players/gameweeks`      | No             | The last five real gameweeks of the players in `ids` (comma-separated), oldest first |
 | GET    | `/api/health`                 | No             | Backend + database connectivity check           |
 | POST   | `/api/squads`                 | Yes            | Create a squad for the authenticated user       |

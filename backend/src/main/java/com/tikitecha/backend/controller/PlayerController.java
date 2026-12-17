@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.tikitecha.backend.dto.PlayerForm;
 import com.tikitecha.backend.dto.PriceMovement;
 import com.tikitecha.backend.model.Player;
 import com.tikitecha.backend.model.PlayerGameweek;
@@ -47,6 +48,12 @@ public class PlayerController {
     @GetMapping("/gameweeks")
     public List<PlayerGameweek> getGameweeks(@RequestParam List<Integer> ids) {
         return playerGameweekRepository.findByPlayerIdInOrderByPlayerIdAscGameweekAsc(ids);
+    }
+
+    /** Every player's last few real gameweeks added up, for spotting who is in form. */
+    @GetMapping("/form")
+    public List<PlayerForm> getForm() {
+        return playerGameweekRepository.sumForm();
     }
 
     @GetMapping

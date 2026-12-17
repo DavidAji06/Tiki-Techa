@@ -3,6 +3,7 @@
  * same paths with the same shapes, and its match engine and AI squads are simplified copies of
  * MatchService and AiSquadBuilder. Players are invented; only club names are real.
  */
+import { formOf } from "@/lib/form";
 import { SQUAD_LIMITS, startingXIProblem } from "@/lib/positions";
 import { LeagueRow, NextGameweek } from "@/types/league";
 import { HeadToHead, Match, MatchEvent, Performance } from "@/types/match";
@@ -323,6 +324,7 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
   }
 
   if (path === "/api/players") return json(s.players);
+  if (path === "/api/players/form") return json(s.players.map((p) => formOf(p.id, gameweeks(p))));
   if (path === "/api/players/gameweeks") return json((url.searchParams.get("ids") ?? "").split(",").flatMap((id) => gameweeks(player(Number(id))!)));
   if (path === "/api/fixtures/next-gameweek") return json(nextGameweek());
   if (path === "/api/players/price-movements") return json(Object.entries(s.movements).filter(([, d]) => d !== 0).map(([id, delta]) => ({ playerId: Number(id), delta })));

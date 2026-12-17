@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useChosenAi } from "@/components/AiPicker";
 import ClubGate, { CreateSquad } from "@/components/ClubGate";
-import Countdown from "@/components/Countdown";
 import Crest from "@/components/Crest";
 import Icon from "@/components/Icon";
 import LeagueTable, { signed } from "@/components/LeagueTable";
+import NextGameweek from "@/components/NextGameweek";
 import { Pitch, PlayerToken } from "@/components/Pitch";
 import Results from "@/components/Results";
 import { useMomentum } from "@/components/fx/useMomentum";
@@ -154,7 +154,7 @@ function Hub({ club }: { club: Club }) {
         </section>
       )}
 
-      {club.nextGameweek && <div className="panel mb-4 px-5 py-3 sm:px-7"><Countdown next={club.nextGameweek} /></div>}
+      {club.nextGameweek && <div className="panel mb-4 px-5 py-3 sm:px-7"><NextGameweek next={club.nextGameweek} /></div>}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
         <section className="panel grid min-w-0 overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">

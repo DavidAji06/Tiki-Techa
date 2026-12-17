@@ -3,18 +3,18 @@
 import Link from "next/link";
 import { useState } from "react";
 import ClubGate from "@/components/ClubGate";
-import FormChart from "@/components/FormChart";
 import { Pitch, PlayerToken } from "@/components/Pitch";
+import PlayerDetails from "@/components/PlayerDetails";
 import PriceTick from "@/components/PriceTick";
 import Shirt from "@/components/Shirt";
 import Icon from "@/components/Icon";
 import { useMomentum } from "@/components/fx/useMomentum";
-import { Change, EmptyState, Figures, Page, PageHeader, Panel } from "@/components/ui";
+import { EmptyState, Figures, Page, PageHeader, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
 import { apiUrl, errorText, formatPrice } from "@/lib/api";
 import { isInForm } from "@/lib/form";
-import { SQUAD_SIZE, bestXI, formation, getPositionLabel, startingXIProblem, withinXILimits } from "@/lib/positions";
+import { SQUAD_SIZE, bestXI, formation, startingXIProblem, withinXILimits } from "@/lib/positions";
 import { useSeen } from "@/lib/seen";
 
 export default function SquadPage() {
@@ -132,14 +132,7 @@ function SquadBoard({ club }: { club: Club }) {
           <div id="player" className="scroll-mt-4"><Panel>
             {entry ? (
               <div key={entry.player.id} className="feed-in">
-                <div className="flex items-center gap-4"><Shirt club={entry.player.team.shortName} size={64} /><div className="min-w-0"><h2 className="!text-3xl">{entry.player.name}</h2><p className="mt-1 text-dim">{getPositionLabel(entry.player.positionId)}, {entry.player.team.name}</p></div></div>
-                <dl className="mt-5">
-                  {([["Price now", formatPrice(entry.player.nowCost)], ["You paid", formatPrice(entry.purchasePrice)], ["Since signing", <Change key="c" value={Math.round((Number(entry.player.nowCost) - Number(entry.purchasePrice)) * 10) / 10} />], ["Season points", entry.player.totalPoints], ["Picked by", `${entry.player.selectedByPercent}% of FPL`],
-                    ...(entry.player.positionId >= 3 ? [["Goals", entry.player.goalsScored], ["Assists", entry.player.assists]] : [["Clean sheets", entry.player.cleanSheets], ["Goals conceded", entry.player.goalsConceded]])] as [string, React.ReactNode][]).map(([k, v]) => (
-                    <div key={k} className="flex justify-between border-t border-line py-2"><dt className="text-dim">{k}</dt><dd className="font-semibold">{v}</dd></div>
-                  ))}
-                </dl>
-                {club.gameweeks.get(entry.player.id)?.length ? <div className="border-t border-line pt-4"><FormChart weeks={club.gameweeks.get(entry.player.id)!} /></div> : null}
+                <PlayerDetails player={entry.player} paid={entry.purchasePrice} weeks={club.gameweeks.get(entry.player.id)} />
                 <div className="mt-4 grid gap-2">
                   {xi.includes(entry.player.id) && (entry.player.id === captain
                     ? <p className="text-center font-semibold">He&apos;s your captain</p>

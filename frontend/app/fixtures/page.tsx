@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import ClubGate from "@/components/ClubGate";
-import Countdown from "@/components/Countdown";
 import Crest from "@/components/Crest";
+import NextGameweek from "@/components/NextGameweek";
 import { EmptyState, LeagueMissing, OutcomeMark, Page, PageHeader, Panel } from "@/components/ui";
 import { usePlay } from "@/components/usePlay";
 import { Club } from "@/context/ClubContext";
@@ -43,7 +43,7 @@ function Fixtures({ club }: { club: Club }) {
       <PageHeader title="Fixtures" aside={<p className="font-display text-3xl font-bold">{played} of {fixtures.length} played</p>}>
         You play every manager twice for points, once at home and once away. Play them in any order.
       </PageHeader>
-      {club.nextGameweek && <div className="panel mb-4 px-5 py-3"><Countdown next={club.nextGameweek} /></div>}
+      {club.nextGameweek && <div className="panel mb-4 px-5 py-3"><NextGameweek next={club.nextGameweek} /></div>}
       {!ready && <p className="mb-4 text-level">You need a full starting XI before you can play. <Link href="/squad" className="link">Pick your XI</Link></p>}
       {error && <p role="alert" className="mb-4 text-down">{error}</p>}
       {opponents.length ? (

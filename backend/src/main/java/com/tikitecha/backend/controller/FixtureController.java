@@ -19,7 +19,7 @@ public class FixtureController {
         this.fixtureRepository = fixtureRepository;
     }
 
-    /** The next real Premier League gameweek, for the countdown. */
+    /** The next real Premier League gameweek. */
     @GetMapping("/next-gameweek")
     public ResponseEntity<?> nextGameweek() {
         return fixtureRepository.findNextGameweek(OffsetDateTime.now())
