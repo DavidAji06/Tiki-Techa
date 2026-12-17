@@ -58,7 +58,8 @@ function Manager({ detail: { summary, players }, club }: { detail: SquadDetail; 
   const toPlay = club.league?.fixtures.filter((f) => f.opponentSquadId === summary.id && !f.match) ?? [];
   const opponent = { squadId: summary.id, username: summary.username, ai: summary.ai };
   const canPlay = summary.readyToPlay && Boolean(mine?.readyToPlay) && !playing;
-  const token = (p: (typeof starters)[number]) => <PlayerToken player={p} momentum={momentum} size={50} note={formatPrice(p.nowCost)} />;
+  const captain = players.find((p) => p.captain)?.player.id;
+  const token = (p: (typeof starters)[number]) => <PlayerToken player={p} momentum={momentum} size={50} note={formatPrice(p.nowCost)} card={{ captain: p.id === captain }} />;
 
   return (
     <Page>

@@ -28,6 +28,19 @@ public class MatchEvent{
     @Column(name = "home_side")
     private Boolean homeSide;
 
+    /** Who set up a goal; null for solo goals, cards and older matches. */
+    @ManyToOne
+    @JoinColumn(name = "assist_player_id")
+    private Player assistPlayer;
+
+    public Player getAssistPlayer() {
+        return assistPlayer;
+    }
+
+    public void setAssistPlayer(Player assistPlayer) {
+        this.assistPlayer = assistPlayer;
+    }
+
     public Boolean getHomeSide() {
         return homeSide;
     }

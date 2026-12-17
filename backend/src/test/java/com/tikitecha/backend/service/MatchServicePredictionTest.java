@@ -27,6 +27,7 @@ import com.tikitecha.backend.model.Squad;
 import com.tikitecha.backend.model.SquadPlayer;
 import com.tikitecha.backend.repository.DataRefreshRepository;
 import com.tikitecha.backend.repository.MatchEventRepository;
+import com.tikitecha.backend.repository.MatchPerformanceRepository;
 import com.tikitecha.backend.repository.MatchRepository;
 import com.tikitecha.backend.repository.PlayerRepository;
 import com.tikitecha.backend.repository.PriceChangeRepository;
@@ -42,7 +43,8 @@ class MatchServicePredictionTest {
     private final DataRefreshRepository dataRefreshes = mock();
     private final MatchService service = new MatchService(squadPlayers, mock(MatchRepository.class),
             mock(MatchEventRepository.class), squads, mock(PlayerRepository.class), valuationClient,
-            dataRefreshes, mock(PriceChangeRepository.class), mock(PlatformTransactionManager.class));
+            dataRefreshes, mock(PriceChangeRepository.class),
+            mock(MatchPerformanceRepository.class), mock(PlatformTransactionManager.class));
 
     @BeforeEach
     void twoReadySquads() {

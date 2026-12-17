@@ -54,6 +54,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Python script ingesting real Premier League team, player, and fixture data from the official FPL API
 - UPSERT semantics (safe to re-run for weekly data refreshes) with transactional rollback on failure
 - Refreshes never erase the in-game market: FPL's real price is stored separately (`fpl_cost`), and a refresh moves each in-game price only by how much the real price changed since the last refresh. These real-world changes are written to the same `price_changes` log as match-driven ones, so every price can be traced back through the log
+- Each refresh also saves every player's last five real gameweeks (`player_gameweeks`), which drive the form chart and the in-form marker
 - Correct currency handling: prices stored as `BigDecimal`/`Decimal` throughout, never floating point
 
 **Player Data API**
@@ -77,6 +78,8 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Expected goals modeled as a genuine **Poisson process** (goals sampled via Knuth's algorithm) rather than arbitrary randomness — the same statistical approach used in real football analytics models
 - Full match event timeline: goals placed at realistic minutes and attributed to real attacking players; independent per-player card probability (yellow/red)
 - Playing a match requires login: one side is always your own squad, so nobody can trigger matches (and the price movements they cause) for squads they don't own
+- **Captain**: one starter whose goals and assists (or clean sheets) count 25% more towards the squad's rating, and who is likelier to be the scorer if he's an attacker. AI managers pick one too
+- **Player ratings**: every goal can have an assist, and every starter gets a rating out of 10 from his goals, assists, cards, clean sheet and the result. They are saved with the match (`match_performances`), so replays always agree; matches from before this show goals and cards only
 - Frontend: `/matches` — pick an opponent from the list of squads (`GET /api/squads`, which shows which are ready to play), simulate, and view the resulting scoreline and full event timeline sorted by minute
 
 **AI Managers**
@@ -106,6 +109,10 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - One visual system across every page: forest green surfaces, a turf green accent, and Sofia Sans with its extra condensed cut for headings and scores
 - Dark and light themes, a fixed sidebar on desktop and a bottom bar on phones
 - Drag-and-drop pitch for picking the XI, a 3D player carousel on the market, and a match centre that plays each result out minute by minute. The effects (`components/fx`) are hand-written, with no animation library, and respect the reduced motion setting
+- **Versus screen** before every match: both crests, both XIs facing each other, what a win, draw or defeat would do to your league place, and the head-to-head record. Nothing is played until "Kick off"
+- **After the match**: the winner's colours take over the scoreboard, with goalscorers, player of the match, top ratings and price changes
+- **Movement with a meaning**: league rows, form and prices animate from what you last saw to what is true now (`lib/seen.ts`), and open pages refresh every minute so other managers' results show up by themselves. A countdown runs to the next real gameweek
+- **Squad cards**: borders by position (colours checked for colour-blind readers and always labelled), markers for the captain and in-form players (five or more points a week over the last five), and a side panel with stats, price and recent points
 - **Demo club**: "Try the demo club" on the front page runs the whole interface in the browser with invented players (`lib/demo.ts`), with no backend needed
 - Guided home page (step-by-step progress from creating a squad to playing), player search/filter/sort with in-squad and affordability markers, squad page with live formation checks and price changes since purchase, opponent picker and AI match/benchmark on the matches page, match history, and a transfer history page
 - Backend URL configurable through `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8080`)
@@ -179,18 +186,22 @@ The `ingest` service loads the players a few minutes after the first start and r
 | POST   | `/api/auth/login`             | No             | Authenticate and receive a JWT                  |
 | GET    | `/api/players`                | No             | List players, optionally filtered by `positionId`, `teamId`, `maxCost` |
 | GET    | `/api/players/price-movements`| No             | Net price change per player over the last `days` (default 7) |
+| GET    | `/api/players/gameweeks`      | No             | The last five real gameweeks of the players in `ids` (comma-separated), oldest first |
 | GET    | `/api/health`                 | No             | Backend + database connectivity check           |
 | POST   | `/api/squads`                 | Yes            | Create a squad for the authenticated user       |
 | GET    | `/api/squads`                 | Yes            | List every squad (manager, AI level, player count, ratings, whether it has a valid XI) for choosing an opponent |
 | GET    | `/api/squads/{id}`            | Yes            | View any manager's squad (players and starting XI) |
 | GET    | `/api/squads/me`              | Yes            | Get the authenticated user's squad and players  |
-| PATCH  | `/api/squads/lineup`          | Yes            | Set the starting XI (validated as a whole)      |
+| PATCH  | `/api/squads/lineup`          | Yes            | Set the starting XI (validated as a whole) and, optionally, `captainId` (must be a starter; left out, the current captain stays if he still starts) |
 | POST   | `/api/transfers/buy`          | Yes            | Buy a player into the authenticated user's squad|
 | POST   | `/api/transfers/sell`         | Yes            | Sell a player from the authenticated user's squad, refunded at current market price |
 | GET    | `/api/transfers`              | Yes            | List the authenticated user's own transactions, optionally filtered by `type`, `minAmount`, `maxAmount` |
 | POST   | `/api/matches`                | Yes            | Play `opponentSquadId`. Optional: `league` (default false) and `home` (default true). The first match a squad starts against another user each day triggers capped valuation updates |
 | GET    | `/api/matches/me`             | Yes            | The authenticated user's 20 most recent matches, newest first |
 | GET    | `/api/matches/{id}/events`    | Yes            | Get the event timeline for a match your squad played, ordered by minute |
+| GET    | `/api/matches/{id}/performances` | Yes         | Every starter's rating, goals, assists and price change in a match your squad played, best first |
+| GET    | `/api/matches/head-to-head/{squadId}` | Yes    | The authenticated user's record against one squad |
+| GET    | `/api/fixtures/next-gameweek` | Yes            | The next real gameweek and its first kick-off |
 | GET    | `/api/matches/vs-ai/benchmark`| Yes            | Run `runs` (default 50, max 500) simulations against the AI squad `aiSquadId` and return a win/draw/loss tally (nothing recorded, no price changes) |
 | GET    | `/api/league/table`           | Yes            | League standings, with form and position at the start of today |
 | GET    | `/api/league/fixtures`        | Yes            | The authenticated user's home and away match against every other user, with results |

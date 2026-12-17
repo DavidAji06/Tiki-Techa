@@ -1,12 +1,17 @@
+"use client";
+
 import Link from "next/link";
 import Crest from "@/components/Crest";
 import { Form, Movement } from "@/components/ui";
+import { useSeen } from "@/lib/seen";
 import { LeagueRow } from "@/types/league";
 
 const gd = (r: LeagueRow) => r.goalsFor - r.goalsAgainst;
 export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
+/** The standings. Managers slide from where they were when this table was last looked at to where they are now. */
 export default function LeagueTable({ rows, mySquadId, full = false }: { rows: LeagueRow[]; mySquadId: number; full?: boolean }) {
+  const { before, version } = useSeen("table", rows.map((r) => ({ id: r.squadId, played: r.played })));
   return (
     <div className="overflow-x-auto">
       <table className="data">
@@ -22,16 +27,21 @@ export default function LeagueTable({ rows, mySquadId, full = false }: { rows: L
         <tbody>
           {rows.map((r, i) => {
             const mine = r.squadId === mySquadId;
+            const was = before?.findIndex((b) => b.id === r.squadId) ?? -1;
+            const shift = was < 0 ? 0 : was - i;
+            const added = was < 0 ? 0 : Math.max(0, r.played - before![was].played);
             return (
-              <tr key={r.squadId} className={mine ? "bg-raised font-bold" : ""} aria-current={mine || undefined}>
+              // the version in the key restarts the animation when the table changes while it's on screen
+              <tr key={`${r.squadId}-${version}`} className={`${mine ? "bg-raised font-bold" : ""} ${shift ? `row-move ${shift > 0 ? "row-up" : "row-down"}` : ""}`}
+                style={shift ? { "--shift": shift } as React.CSSProperties : undefined} aria-current={mine || undefined}>
                 <td className={`num !pr-0 font-display text-xl font-bold ${mine ? "text-turf" : ""}`}>{i + 1}</td>
                 <td className="!px-1"><Movement from={r.previousPosition} to={i + 1} /></td>
                 <td className="w-full max-w-0"><span className="flex items-center gap-3"><Crest name={r.username} size={full ? 32 : 26} /><Link href={`/managers/${r.squadId}`} className="truncate hover:text-turf hover:underline">{r.username}</Link></span></td>
                 <td className={`num text-dim ${full ? "max-sm:hidden" : ""}`}>{r.played}</td>
                 {full && <><td className="num text-dim max-sm:hidden">{r.won}</td><td className="num text-dim max-sm:hidden">{r.drawn}</td><td className="num text-dim max-sm:hidden">{r.lost}</td><td className="num text-dim max-md:hidden">{r.goalsFor}</td><td className="num text-dim max-md:hidden">{r.goalsAgainst}</td></>}
                 {full && <td className="num">{signed(gd(r))}</td>}
-                <td className="num font-display text-xl font-bold">{r.points}</td>
-                {full && <td className="whitespace-nowrap max-md:hidden"><Form form={r.form} /></td>}
+                <td className="num font-display text-xl font-bold"><span className={added ? "pop-in inline-block" : ""}>{r.points}</span></td>
+                {full && <td className="whitespace-nowrap max-md:hidden"><Form form={r.form} added={added} /></td>}
               </tr>
             );
           })}

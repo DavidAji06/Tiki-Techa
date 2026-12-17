@@ -1,6 +1,10 @@
 package com.tikitecha.backend.controller;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
@@ -17,12 +21,17 @@ import org.springframework.web.bind.annotation.RestController;
 import com.tikitecha.backend.dto.SimulateMatchRequest;
 import com.tikitecha.backend.model.Match;
 import com.tikitecha.backend.model.MatchEvent;
+import com.tikitecha.backend.model.Player;
+import com.tikitecha.backend.model.PriceChange;
 import com.tikitecha.backend.model.Squad;
 import com.tikitecha.backend.model.User;
 import com.tikitecha.backend.repository.MatchEventRepository;
+import com.tikitecha.backend.repository.MatchPerformanceRepository;
 import com.tikitecha.backend.repository.MatchRepository;
+import com.tikitecha.backend.repository.PriceChangeRepository;
 import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.repository.UserRepository;
+import com.tikitecha.backend.service.LeagueTable;
 import com.tikitecha.backend.service.MatchService;
 
 @RestController
@@ -35,16 +44,21 @@ public class MatchController {
     private final MatchRepository matchRepository;
     private final UserRepository userRepository;
     private final SquadRepository squadRepository;
+    private final MatchPerformanceRepository matchPerformanceRepository;
+    private final PriceChangeRepository priceChangeRepository;
 
 
     public MatchController(MatchService matchService, MatchEventRepository matchEventRepository,
                            UserRepository userRepository, SquadRepository squadRepository,
-                           MatchRepository matchRepository) {
+                           MatchRepository matchRepository, MatchPerformanceRepository matchPerformanceRepository,
+                           PriceChangeRepository priceChangeRepository) {
         this.matchService = matchService;
         this.matchEventRepository = matchEventRepository;
         this.userRepository = userRepository;
         this.squadRepository = squadRepository;
         this.matchRepository = matchRepository;
+        this.matchPerformanceRepository = matchPerformanceRepository;
+        this.priceChangeRepository = priceChangeRepository;
     }
 
     /**
@@ -87,20 +101,47 @@ public class MatchController {
      */
     @GetMapping("/{id}/events")
     public ResponseEntity<?> getMatchEvents(@PathVariable Long id) {
-        Long mySquadId;
-        try {
-            mySquadId = currentUserSquad().getId();
-        } catch (IllegalStateException e) {
-            return ResponseEntity.status(404).body("Match not found");
-        }
-        boolean played = matchRepository.findById(id)
-                .map(m -> m.getHomeSquad().getId().equals(mySquadId) || m.getAwaySquad().getId().equals(mySquadId))
-                .orElse(false);
-        if (!played) {
+        if (!playedByCurrentUser(id)) {
             return ResponseEntity.status(404).body("Match not found");
         }
         List<MatchEvent> events = matchEventRepository.findByMatchIdOrderByMinuteAsc(id);
         return ResponseEntity.ok(events);
+    }
+
+    /** One starter's match. priceChange is what the match did to his price, 0 if nothing. */
+    public record Performance(Player player, boolean homeSide, boolean captain, BigDecimal rating, int goals, int assists,
+                              BigDecimal priceChange) {}
+
+    /** Every starter's rating, best first. Same access as the timeline; empty for matches from before ratings. */
+    @GetMapping("/{id}/performances")
+    public ResponseEntity<?> getPerformances(@PathVariable Long id) {
+        if (!playedByCurrentUser(id)) {
+            return ResponseEntity.status(404).body("Match not found");
+        }
+        Map<Integer, BigDecimal> priceChanges = priceChangeRepository.findByMatchId(id).stream()
+                .collect(Collectors.toMap(pc -> pc.getPlayer().getId(), PriceChange::getDelta, BigDecimal::add));
+        return ResponseEntity.ok(matchPerformanceRepository.findByMatchIdOrderByRatingDescGoalsDescAssistsDescIdAsc(id).stream()
+                .map(p -> new Performance(p.getPlayer(), p.isHomeSide(), p.isCaptain(), p.getRating(), p.getGoals(), p.getAssists(),
+                        priceChanges.getOrDefault(p.getPlayer().getId(), BigDecimal.ZERO)))
+                .toList());
+    }
+
+    /** form is the last five results from the user's side, most recent last, e.g. "WWDL". */
+    public record HeadToHead(int won, int drawn, int lost, int goalsFor, int goalsAgainst, String form) {}
+
+    /** The authenticated user's record against one squad, league matches and friendlies together. */
+    @GetMapping("/head-to-head/{squadId}")
+    public ResponseEntity<?> getHeadToHead(@PathVariable Long squadId) {
+        Squad mySquad;
+        try {
+            mySquad = currentUserSquad();
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(400).body(e.getMessage());
+        }
+        // the league table's own tally, so a win means the same thing in both places
+        LeagueTable.Row row = LeagueTable.build(List.of(mySquad), matchRepository.findBetween(mySquad.getId(), squadId),
+                LocalDateTime.now()).get(0);
+        return ResponseEntity.ok(new HeadToHead(row.won(), row.drawn(), row.lost(), row.goalsFor(), row.goalsAgainst(), row.form()));
     }
 
     @GetMapping("/vs-ai/benchmark")
@@ -114,6 +155,18 @@ public class MatchController {
         } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.status(400).body(e.getMessage());
         }
+    }
+
+    private boolean playedByCurrentUser(Long matchId) {
+        Long mySquadId;
+        try {
+            mySquadId = currentUserSquad().getId();
+        } catch (IllegalStateException e) {
+            return false;
+        }
+        return matchRepository.findById(matchId)
+                .map(m -> m.getHomeSquad().getId().equals(mySquadId) || m.getAwaySquad().getId().equals(mySquadId))
+                .orElse(false);
     }
 
     private Squad currentUserSquad() {

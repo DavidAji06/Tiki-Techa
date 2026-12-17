@@ -13,6 +13,8 @@ import com.tikitecha.backend.model.PriceChange;
 
 public interface PriceChangeRepository extends JpaRepository<PriceChange, Long> {
 
+    List<PriceChange> findByMatchId(Long matchId);
+
     /** Net price change since the given time for every player whose price moved, whatever moved it. */
     @Query("select new com.tikitecha.backend.dto.PriceMovement(pc.player.id, sum(pc.delta)) from PriceChange pc "
             + "where pc.changedAt >= :since group by pc.player.id having sum(pc.delta) <> 0")

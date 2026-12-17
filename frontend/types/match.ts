@@ -1,3 +1,5 @@
+import { Player } from "./player";
+
 export interface MatchSquad {
   id: number;
   user: { id: number; username: string };
@@ -25,6 +27,31 @@ export interface MatchEvent {
   player: { id: number; name: string };
   /** which side the player was on; null for old matches (see withSides in lib/match.ts) */
   homeSide: boolean | null;
+  /** who set up a goal; null for solo goals and cards, and missing or null for old matches */
+  assistPlayer?: { id: number; name: string } | null;
+}
+
+/** One row of GET /api/matches/{id}/performances, best first. Old matches have none. */
+export interface Performance {
+  player: Player;
+  homeSide: boolean;
+  captain: boolean;
+  rating: number;
+  goals: number;
+  assists: number;
+  /** what this match did to his price */
+  priceChange: number;
+}
+
+/** GET /api/matches/head-to-head/{squadId}, from my side */
+export interface HeadToHead {
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  /** most recent last */
+  form: string;
 }
 
 export interface BenchmarkResult {

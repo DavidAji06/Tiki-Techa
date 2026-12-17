@@ -13,12 +13,17 @@ export function initials(name: string) {
   return ((parts[0]?.[0] ?? "?") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "")).toUpperCase();
 }
 
+/** The two colours of a manager's crest. */
+export function crestColours(name: string): [string, string] {
+  const h = hash(name);
+  return [COLOURS[h % COLOURS.length], COLOURS[(h + 1 + ((h >> 4) % (COLOURS.length - 1))) % COLOURS.length]];
+}
+
 /** Every manager gets a crest, worked out from their username, so it never changes. */
 export default function Crest({ name, size = 40 }: { name: string; size?: number }) {
   const id = useId();
   const h = hash(name);
-  const a = COLOURS[h % COLOURS.length];
-  const b = COLOURS[(h + 1 + ((h >> 4) % (COLOURS.length - 1))) % COLOURS.length];
+  const [a, b] = crestColours(name);
   const pattern = [
     <path key="half" d="M24 0h24v56H24z" />,
     <path key="stripes" d="M6 0h9v56H6zM33 0h9v56h-9z" />,

@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.tikitecha.backend.dto.PriceMovement;
 import com.tikitecha.backend.model.Player;
+import com.tikitecha.backend.model.PlayerGameweek;
+import com.tikitecha.backend.repository.PlayerGameweekRepository;
 import com.tikitecha.backend.repository.PlayerRepository;
 import com.tikitecha.backend.repository.PriceChangeRepository;
 import com.tikitecha.backend.specification.PlayerSpecification;
@@ -26,16 +28,25 @@ public class PlayerController {
 
     private final PlayerRepository playerRepository;
     private final PriceChangeRepository priceChangeRepository;
+    private final PlayerGameweekRepository playerGameweekRepository;
 
-    public PlayerController(PlayerRepository playerRepository, PriceChangeRepository priceChangeRepository) {
+    public PlayerController(PlayerRepository playerRepository, PriceChangeRepository priceChangeRepository,
+                            PlayerGameweekRepository playerGameweekRepository) {
         this.playerRepository = playerRepository;
         this.priceChangeRepository = priceChangeRepository;
+        this.playerGameweekRepository = playerGameweekRepository;
     }
 
     /** Net price change over the last few days, for players whose price moved. */
     @GetMapping("/price-movements")
     public List<PriceMovement> getPriceMovements(@RequestParam(defaultValue = "7") int days) {
         return priceChangeRepository.sumDeltasSince(LocalDateTime.now().minusDays(Math.clamp(days, 1, MAX_MOVEMENT_DAYS)));
+    }
+
+    /** The given players' last few real gameweeks, oldest first. */
+    @GetMapping("/gameweeks")
+    public List<PlayerGameweek> getGameweeks(@RequestParam List<Integer> ids) {
+        return playerGameweekRepository.findByPlayerIdInOrderByPlayerIdAscGameweekAsc(ids);
     }
 
     @GetMapping

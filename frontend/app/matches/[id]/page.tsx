@@ -4,14 +4,17 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ClubGate from "@/components/ClubGate";
-import Crest from "@/components/Crest";
+import Crest, { crestColours } from "@/components/Crest";
 import Icon from "@/components/Icon";
+import PriceTick from "@/components/PriceTick";
+import Shirt from "@/components/Shirt";
 import { Change, EmptyState, Kind, Page, Panel, Skeleton } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { Club } from "@/context/ClubContext";
-import { apiUrl, formatPrice } from "@/lib/api";
+import { apiUrl } from "@/lib/api";
 import { fromMySide, isWatched, markWatched, readBefore, withSides } from "@/lib/match";
-import { Match, MatchEvent } from "@/types/match";
+import { getPositionLabel } from "@/lib/positions";
+import { Match, MatchEvent, Performance } from "@/types/match";
 
 export default function MatchPage() {
   const id = Number(useParams<{ id: string }>().id);
@@ -28,30 +31,38 @@ export default function MatchPage() {
 
 function Loader({ match, club }: { match: Match; club: Club }) {
   const { authFetch } = useAuth();
-  const [events, setEvents] = useState<MatchEvent[] | null>(null);
+  const [loaded, setLoaded] = useState<{ events: MatchEvent[]; performances: Performance[] } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    authFetch(apiUrl(`/api/matches/${match.id}/events`))
-      .then((res) => { if (!res.ok) throw new Error(); return res.json(); })
-      .then((data) => { if (!cancelled) setEvents(data); })
-      .catch(() => { if (!cancelled) { setFailed(true); setEvents([]); } });
+    const get = async (what: string) => {
+      const res = await authFetch(apiUrl(`/api/matches/${match.id}/${what}`));
+      if (!res.ok) throw new Error();
+      return res.json();
+    };
+    // the ratings are an extra: without them the match still plays
+    Promise.all([get("events"), get("performances").catch(() => [])])
+      .then(([events, performances]) => { if (!cancelled) setLoaded({ events, performances }); })
+      .catch(() => { if (!cancelled) { setFailed(true); setLoaded({ events: [], performances: [] }); } });
     return () => { cancelled = true; };
   }, [authFetch, match.id]);
-  if (!events) return <Skeleton />;
-  return <MatchCentre match={match} club={club} events={events} failed={failed} />;
+  if (!loaded) return <Skeleton />;
+  return <MatchCentre match={match} club={club} {...loaded} failed={failed} />;
 }
 
 const FULL_TIME = 90;
 const REPLAY_SECONDS = 24;
+const GOAL_SECONDS = 1.5;
+// the clock runs on a little, so a last-minute goal gets its moment before the final whistle
+const END = FULL_TIME + 6;
 
-function MatchCentre({ match, club, events, failed }: { match: Match; club: Club; events: MatchEvent[]; failed: boolean }) {
+function MatchCentre({ match, club, events, performances, failed }: { match: Match; club: Club; events: MatchEvent[]; performances: Performance[]; failed: boolean }) {
   const me = club.squad.id;
   const view = fromMySide(match, me);
   const sided = useMemo(() => withSides(match, events, me, new Set(club.players.map((p) => p.player.id))), [match, events, me, club.players]);
   const ordered = useMemo(() => sided ?? [...events].sort((a, b) => a.minute - b.minute), [sided, events]);
   // a match is played out the first time it is opened; after that the result shows straight away
-  const [minute, setMinute] = useState(() => (failed || isWatched(match.id) ? FULL_TIME : 0));
+  const [minute, setMinute] = useState(() => (failed || isWatched(match.id) ? END : 0));
   const [running, setRunning] = useState(() => !failed && !isWatched(match.id));
   const [speed, setSpeed] = useState(1);
   const clock = useRef(minute);
@@ -60,30 +71,35 @@ function MatchCentre({ match, club, events, failed }: { match: Match; club: Club
     if (!running) return;
     let last = performance.now();
     let frame = requestAnimationFrame(function tick(now) {
-      clock.current = Math.min(FULL_TIME, clock.current + ((now - last) / 1000) * (FULL_TIME / REPLAY_SECONDS) * speed);
+      clock.current = Math.min(END, clock.current + ((now - last) / 1000) * (FULL_TIME / REPLAY_SECONDS) * speed);
       last = now;
       setMinute(clock.current);
-      if (clock.current >= FULL_TIME) { setRunning(false); markWatched(match.id); }
+      if (clock.current >= END) { setRunning(false); markWatched(match.id); }
       else frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);
   }, [running, speed, match.id]);
 
-  const over = minute >= FULL_TIME;
+  const over = minute >= END;
   const shown = ordered.filter((e) => e.minute <= minute);
   const count = (home: boolean) => sided?.filter((e) => e.eventType === "GOAL" && e.homeSide === home && e.minute <= minute).length ?? 0;
   const known = over || sided !== null;
   const score: [number | string, number | string] = over ? [match.homeScore, match.awayScore] : known ? [count(true), count(false)] : ["?", "?"];
 
-  const skip = () => { clock.current = FULL_TIME; setMinute(FULL_TIME); setRunning(false); markWatched(match.id); };
+  const skip = () => { clock.current = END; setMinute(END); setRunning(false); markWatched(match.id); };
   const replay = () => { clock.current = 0; setMinute(0); setRunning(true); };
+
+  // a goal takes over the scoreboard for a moment while the match is playing
+  const goal = running ? ordered.findLast((e) => e.eventType === "GOAL" && e.minute <= minute && minute - e.minute < GOAL_SECONDS * speed * (FULL_TIME / REPLAY_SECONDS)) : undefined;
+  const winner = !over || match.homeScore === match.awayScore ? null : match.homeScore > match.awayScore ? "home" : "away";
 
   const team = (side: "home" | "away") => {
     const squad = side === "home" ? match.homeSquad : match.awaySquad;
+    const look = !winner ? "" : winner === side ? "scale-115" : "scale-90 opacity-60 grayscale";
     return (
       <div className={`flex min-w-0 flex-col items-center gap-3 text-center ${side === "home" ? "sm:flex-row-reverse sm:text-right" : "sm:flex-row sm:text-left"}`}>
-        <Crest name={squad.user.username} size={72} />
-        <div className="min-w-0 max-w-full"><Link href={`/managers/${squad.id}`} className="block truncate font-display text-2xl font-bold hover:text-turf sm:text-4xl">{squad.user.username}</Link>{squad.id === me && <div className="text-dim">You</div>}</div>
+        <div className={`transition duration-700 ${look}`}><Crest name={squad.user.username} size={72} /></div>
+        <div className="min-w-0 max-w-full"><Link href={`/managers/${squad.id}`} className="block truncate font-display text-2xl font-bold hover:text-turf sm:text-4xl">{squad.user.username}</Link><div className="text-dim">{[squad.id === me && "You", winner === side && (squad.id === me ? "winners" : "Winners")].filter(Boolean).join(", ")}&nbsp;</div></div>
       </div>
     );
   };
@@ -91,22 +107,38 @@ function MatchCentre({ match, club, events, failed }: { match: Match; club: Club
   return (
     <Page>
       <div className="mb-4 flex items-center justify-between gap-4"><Link href="/matches" className="link">All matches</Link><Kind league={match.league} /></div>
-      <section className="panel overflow-hidden">
+      <section className="panel relative overflow-hidden">
+        {/* at full time the scoreboard takes the winner's colours, from their side */}
+        <div className={`absolute inset-0 transition-opacity duration-1000 ${winner ? "opacity-35" : "opacity-0"}`} aria-hidden="true"
+          style={winner ? { background: `linear-gradient(${winner === "home" ? "100deg" : "260deg"}, ${crestColours((winner === "home" ? match.homeSquad : match.awaySquad).user.username)[0]}, transparent 55%)` } : undefined} />
+        {goal && (
+          <div key={goal.id} className={`goal-wipe pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center px-4 text-center ${(goal.homeSide ? match.homeSquad : match.awaySquad).id === me ? "bg-turf text-on-turf" : "bg-raised text-ink"}`} style={{ "--wipe": `${GOAL_SECONDS}s` } as React.CSSProperties} aria-hidden="true">
+            <span className="font-display text-[clamp(4rem,14vw,9rem)] font-extrabold leading-[0.85]">Goal</span>
+            <span className="max-w-full truncate font-display text-3xl font-bold">{goal.player.name}, {goal.minute}&apos;</span>
+            {goal.homeSide !== null && <span className="font-semibold">{(goal.homeSide ? match.homeSquad : match.awaySquad).user.username}</span>}
+          </div>
+        )}
         <h1 className="sr-only">{match.homeSquad.user.username} against {match.awaySquad.user.username}</h1>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4 pb-6 pt-8 sm:gap-8 sm:px-8">
+        <div className="relative grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4 pb-6 pt-8 sm:gap-8 sm:px-8">
           {team("home")}
           <div className="text-center">
             <div className="flex items-center justify-center gap-3 font-display text-[clamp(4rem,12vw,9rem)] font-extrabold leading-[0.8]">
               <span key={`h${score[0]}`} className="goal-in">{score[0]}</span><span className="text-[0.5em] text-dim">&ndash;</span><span key={`a${score[1]}`} className="goal-in">{score[1]}</span>
             </div>
-            <div className="mt-5 font-display text-2xl font-bold text-turf">{over ? "Full time" : `${Math.floor(minute)}'`}</div>
+            <div className="mt-5 font-display text-2xl font-bold text-turf">{over ? "Full time" : `${Math.min(FULL_TIME, Math.floor(minute))}'`}</div>
           </div>
           {team("away")}
         </div>
 
-        <div className="px-5 pb-6 sm:px-8">
+        {sided && (
+          <div className="relative grid min-h-7 grid-cols-2 gap-8 px-5 text-sm sm:px-8 sm:text-base">
+            <Scorers events={shown.filter((e) => e.homeSide)} className="text-right" /><Scorers events={shown.filter((e) => !e.homeSide)} />
+          </div>
+        )}
+
+        <div className="relative px-5 pb-6 sm:px-8">
           <div className="relative h-20" aria-hidden="true">
-            <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-raised"><div className="h-full origin-left bg-turf" style={{ transform: `scaleX(${minute / FULL_TIME})` }} /></div>
+            <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-raised"><div className="h-full origin-left bg-turf" style={{ transform: `scaleX(${Math.min(1, minute / FULL_TIME)})` }} /></div>
             <div className="absolute left-1/2 top-1/2 h-4 w-px -translate-y-1/2 bg-chalk" />
             {shown.map((e) => {
               const above = e.homeSide ?? true;
@@ -125,6 +157,8 @@ function MatchCentre({ match, club, events, failed }: { match: Match; club: Club
         </div>
       </section>
 
+      {over && performances.length > 0 && <Performances match={match} performances={performances} />}
+
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <Panel title="Match events">
           {failed && <p className="text-down">The events couldn&apos;t be loaded. Refresh the page to try again.</p>}
@@ -135,13 +169,13 @@ function MatchCentre({ match, club, events, failed }: { match: Match; club: Club
                 <span className="w-9 text-right font-display text-xl font-bold text-dim">{e.minute}&apos;</span>
                 <EventMark type={e.eventType} />
                 <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{e.player.name}</span>
-                  <span className="block text-sm text-dim">{{ GOAL: "Goal", YELLOW_CARD: "Yellow card", RED_CARD: "Red card" }[e.eventType]}{e.homeSide !== null && ` for ${(e.homeSide ? match.homeSquad : match.awaySquad).user.username}`}</span></span>
+                  <span className="block text-sm text-dim">{{ GOAL: "Goal", YELLOW_CARD: "Yellow card", RED_CARD: "Red card" }[e.eventType]}{e.homeSide !== null && ` for ${(e.homeSide ? match.homeSquad : match.awaySquad).user.username}`}{e.assistPlayer && `, set up by ${e.assistPlayer.name}`}</span></span>
               </li>
             ))}
           </ol>
           {!sided && !failed && events.length > 0 && <p className="mt-3 text-sm text-dim">This match is too old to show which side each player was on.</p>}
         </Panel>
-        {over && <Aftermath match={match} club={club} outcome={view.outcome} />}
+        {over && <Aftermath match={match} club={club} performances={performances} outcome={view.outcome} />}
       </div>
     </Page>
   );
@@ -152,12 +186,53 @@ function EventMark({ type }: { type: MatchEvent["eventType"] }) {
   return <span className="grid size-6 place-items-center"><span className={`h-5 w-3.5 rounded-sm ${type === "RED_CARD" ? "bg-down" : "bg-level"}`} /></span>;
 }
 
-function Aftermath({ match, club, outcome }: { match: Match; club: Club; outcome: "W" | "D" | "L" }) {
+/** One side's goalscorers, each with the minutes he scored in. */
+function Scorers({ events, className = "" }: { events: MatchEvent[]; className?: string }) {
+  const goals = new Map<number, { name: string; minutes: number[] }>();
+  for (const e of events) {
+    if (e.eventType !== "GOAL") continue;
+    const scorer = goals.get(e.player.id) ?? { name: e.player.name, minutes: [] };
+    scorer.minutes.push(e.minute);
+    goals.set(e.player.id, scorer);
+  }
+  return <ul className={`min-w-0 ${className}`}>{[...goals].map(([id, g]) => <li key={id} className="feed-in truncate"><span className="font-semibold">{g.name}</span> <span className="text-dim">{g.minutes.map((m) => `${m}'`).join(", ")}</span></li>)}</ul>;
+}
+
+/** The player of the match and the next best. The backend sends them best first. */
+function Performances({ match, performances: [best, ...rest] }: { match: Match; performances: Performance[] }) {
+  const did = (p: Performance) => [p.goals && `${p.goals} ${p.goals === 1 ? "goal" : "goals"}`, p.assists && `${p.assists} ${p.assists === 1 ? "assist" : "assists"}`].filter(Boolean).join(", ") || getPositionLabel(p.player.positionId);
+  const side = (p: Performance) => (p.homeSide ? match.homeSquad : match.awaySquad).user.username;
+  const rating = (p: Performance) => Number(p.rating).toFixed(1);
+  return (
+    <section className="panel feed-in mt-4 grid overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]" aria-label="Player ratings">
+      <div className="flex items-center gap-5 border-line p-5 max-md:border-b md:border-r">
+        <Shirt club={best.player.team.shortName} size={92} />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-turf">Player of the match</p>
+          <h2 className="mt-1 break-words !text-3xl">{best.player.name}{best.captain && " (c)"}</h2>
+          <p className="mt-1 text-dim">{did(best)}, {side(best)}</p>
+        </div>
+        <span className="pop-in font-display text-6xl font-extrabold">{rating(best)}</span>
+      </div>
+      <ol className="px-5 py-2">
+        {rest.slice(0, 4).map((p) => (
+          <li key={`${p.homeSide}-${p.player.id}`} className="flex items-center gap-3 border-t border-line py-2 first:border-t-0">
+            <Shirt club={p.player.team.shortName} size={30} />
+            <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{p.player.name}{p.captain && " (c)"}</span><span className="block truncate text-sm text-dim">{did(p)}, {side(p)}</span></span>
+            <span className="font-display text-2xl font-bold">{rating(p)}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Aftermath({ match, club, performances, outcome }: { match: Match; club: Club; performances: Performance[]; outcome: "W" | "D" | "L" }) {
   const [before] = useState(() => readBefore(match.id));
-  const opponent = fromMySide(match, club.squad.id).opponent.id;
+  const { home, opponent: { id: opponent } } = fromMySide(match, club.squad.id);
   const vsAi = club.squads.some((s) => s.ai && s.id === opponent);
   const points = { W: 3, D: 1, L: 0 }[outcome];
-  const changes = before ? club.players.filter((p) => p.player.id in before.prices).map((p) => ({ player: p.player, change: Number(p.player.nowCost) - before.prices[p.player.id] })).filter((c) => Math.abs(c.change) > 0.01).sort((a, b) => b.change - a.change) : [];
+  const changes = performances.filter((p) => p.homeSide === home && Number(p.priceChange)).map((p) => ({ player: p.player, change: Number(p.priceChange) })).sort((a, b) => b.change - a.change);
   return (
     <div className="grid gap-4">
       <Panel title={{ W: "You won", D: "You drew", L: "You lost" }[outcome]} action={match.league && <span className="font-display text-2xl font-bold text-turf">{points ? `+${points} ${points === 1 ? "point" : "points"}` : "No points"}</span>}>
@@ -165,8 +240,8 @@ function Aftermath({ match, club, outcome }: { match: Match; club: Club; outcome
       </Panel>
       <Panel title="Player prices">
         {changes.length ? (
-          <ul>{changes.map((c) => <li key={c.player.id} className="flex items-center justify-between gap-4 border-t border-line py-2.5 first:border-t-0"><span className="min-w-0 truncate font-semibold">{c.player.name}</span><span className="flex shrink-0 gap-4"><span className="text-dim">{formatPrice(c.player.nowCost)}</span><Change value={c.change} /></span></li>)}</ul>
-        ) : <p className="text-dim">{match.pricesUpdated ? before ? "None of your starters' prices changed." : "This match moved player prices." : vsAi ? "Matches against the AI don't move prices." : "This match didn't move any prices."}</p>}
+          <ul>{changes.map((c) => <li key={c.player.id} className="flex items-center justify-between gap-4 border-t border-line py-2.5 first:border-t-0"><span className="min-w-0 truncate font-semibold">{c.player.name}</span><span className="flex shrink-0 gap-4">{before && c.player.id in before.prices && <span className="text-dim"><PriceTick id={c.player.id} value={before.prices[c.player.id] + c.change} from={before.prices[c.player.id]} /></span>}<Change value={c.change} /></span></li>)}</ul>
+        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : vsAi ? "Matches against the AI don't move prices." : "This match didn't move any prices."}</p>}
       </Panel>
     </div>
   );

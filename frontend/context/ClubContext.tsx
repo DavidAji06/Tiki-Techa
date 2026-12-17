@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { apiUrl } from "@/lib/api";
-import { LeagueFixture, LeagueRow, PriceMovement } from "@/types/league";
+import { LeagueFixture, LeagueRow, NextGameweek, PriceMovement } from "@/types/league";
 import { Match } from "@/types/match";
+import { PlayerGameweek } from "@/types/player";
 import { SquadPlayerEntry, Squad, SquadResponse, SquadSummary } from "@/types/squad";
 
 export interface Club {
@@ -16,6 +17,9 @@ export interface Club {
   league: { table: LeagueRow[]; fixtures: LeagueFixture[] } | null;
   /** net price change per player over the last 7 days, or null if it couldn't be loaded */
   movements: Map<number, number> | null;
+  /** each of my players' last few real gameweeks, oldest first; empty if they couldn't be loaded */
+  gameweeks: Map<number, PlayerGameweek[]>;
+  nextGameweek: NextGameweek | null;
 }
 
 type State =
@@ -41,12 +45,15 @@ async function load(fetcher: Fetcher): Promise<State> {
     if (res.status === 401) return { status: "guest" };
     if (!res.ok) throw new Error(`The server answered with status ${res.status}.`);
     const mine = (await res.json()) as SquadResponse;
-    const [squads, matches, table, fixtures, movements] = await Promise.all([
+    const ids = mine.players.map((p) => p.player.id);
+    const [squads, matches, table, fixtures, movements, gameweeks, nextGameweek] = await Promise.all([
       optional<SquadSummary[]>(fetcher, "/api/squads"),
       optional<Match[]>(fetcher, "/api/matches/me"),
       optional<LeagueRow[]>(fetcher, "/api/league/table"),
       optional<LeagueFixture[]>(fetcher, "/api/league/fixtures"),
       optional<PriceMovement[]>(fetcher, "/api/players/price-movements?days=7"),
+      ids.length ? optional<PlayerGameweek[]>(fetcher, `/api/players/gameweeks?ids=${ids}`) : null,
+      optional<NextGameweek>(fetcher, "/api/fixtures/next-gameweek"),
     ]);
     return {
       status: "ready",
@@ -56,6 +63,8 @@ async function load(fetcher: Fetcher): Promise<State> {
         matches: matches ?? [],
         league: table && fixtures ? { table, fixtures } : null,
         movements: movements && new Map(movements.map((m) => [m.playerId, Number(m.delta)])),
+        gameweeks: new Map(ids.map((id) => [id, gameweeks?.filter((w) => w.playerId === id) ?? []])),
+        nextGameweek,
       },
     };
   } catch (err) {
@@ -66,9 +75,11 @@ async function load(fetcher: Fetcher): Promise<State> {
 
 const ClubContext = createContext<{ state: State; reload: () => Promise<State> } | undefined>(undefined);
 
+const REFRESH_MS = 60_000;
+
 /** Everything about the logged-in manager's club, loaded once and shared by every page. */
 export function ClubProvider({ children }: { children: ReactNode }) {
-  const { token, ready, authFetch } = useAuth();
+  const { token, demo, ready, authFetch } = useAuth();
   // remembers which token the data belongs to, so a previous user's club is never shown
   const [loaded, setLoaded] = useState<{ token: string; state: State } | null>(null);
 
@@ -83,11 +94,29 @@ export function ClubProvider({ children }: { children: ReactNode }) {
     };
   }, [token, authFetch]);
 
+  const reloads = useRef(0);
   const reload = useCallback(async () => {
+    reloads.current++;
     const state = await load(authFetch);
     if (token) setLoaded({ token, state });
     return state;
   }, [token, authFetch]);
+
+  // other managers' results and price changes turn up by themselves while the page is being looked at
+  useEffect(() => {
+    if (!token || demo) return;
+    let cancelled = false;
+    const refresh = async () => {
+      if (document.hidden) return;
+      const before = reloads.current;
+      const state = await load(authFetch);
+      // keep what is on screen if this failed, or if something was bought, sold or played meanwhile
+      if (!cancelled && before === reloads.current && state.status === "ready") setLoaded({ token, state });
+    };
+    const timer = setInterval(refresh, REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { cancelled = true; clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [token, demo, authFetch]);
 
   const state = useMemo<State>(() => {
     if (!ready) return { status: "loading" };

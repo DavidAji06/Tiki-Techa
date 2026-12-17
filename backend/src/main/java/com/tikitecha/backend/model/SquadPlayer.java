@@ -24,6 +24,10 @@ public class SquadPlayer {
     @Column(name = "is_starting", nullable = false)
     private boolean isStarting;
 
+    /** One starter at most. He counts a little extra in matches (see MatchService.CAPTAIN_WEIGHT). */
+    @Column(name = "is_captain", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean isCaptain;
+
     public SquadPlayer() {}
 
     public Long getId() { return id; }
@@ -36,4 +40,6 @@ public class SquadPlayer {
     public void setPurchasePrice(BigDecimal purchasePrice) { this.purchasePrice = purchasePrice; }
     public boolean isStarting() { return isStarting; }
     public void setStarting(boolean starting) { this.isStarting = starting; }
+    public boolean isCaptain() { return isCaptain; }
+    public void setCaptain(boolean captain) { this.isCaptain = captain; }
 }

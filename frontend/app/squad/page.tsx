@@ -3,14 +3,19 @@
 import Link from "next/link";
 import { useState } from "react";
 import ClubGate from "@/components/ClubGate";
+import FormChart from "@/components/FormChart";
 import { Pitch, PlayerToken } from "@/components/Pitch";
+import PriceTick from "@/components/PriceTick";
 import Shirt from "@/components/Shirt";
+import Icon from "@/components/Icon";
 import { useMomentum } from "@/components/fx/useMomentum";
 import { Change, EmptyState, Figures, Page, PageHeader, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
 import { apiUrl, errorText, formatPrice } from "@/lib/api";
+import { isInForm } from "@/lib/form";
 import { SQUAD_SIZE, bestXI, formation, getPositionLabel, startingXIProblem, withinXILimits } from "@/lib/positions";
+import { useSeen } from "@/lib/seen";
 
 export default function SquadPage() {
   return <ClubGate title="Squad">{(club) => <SquadBoard club={club} />}</ClubGate>;
@@ -20,6 +25,7 @@ function SquadBoard({ club }: { club: Club }) {
   const { authFetch } = useAuth();
   const { reload } = useClub();
   const [edited, setEdited] = useState<number[] | null>(null); // null = showing the saved XI
+  const [pickedCaptain, setPickedCaptain] = useState<number | null>(null); // null = the saved one
   const [selected, setSelected] = useState<number | null>(null);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,6 +33,10 @@ function SquadBoard({ club }: { club: Club }) {
 
   const all = club.players.map((p) => p.player);
   const xi = edited ?? club.players.filter((p) => p.starting).map((p) => p.player.id);
+  const wanted = pickedCaptain ?? club.players.find((p) => p.captain)?.player.id ?? null;
+  const captain = wanted !== null && xi.includes(wanted) ? wanted : null; // he loses it on the bench
+  const changed = edited !== null || pickedCaptain !== null;
+  const { before: lastPrices } = useSeen("squad-prices", Object.fromEntries(all.map((p) => [p.id, Number(p.nowCost)])));
   const starters = all.filter((p) => xi.includes(p.id));
   const bench = all.filter((p) => !xi.includes(p.id)).sort((a, b) => a.positionId - b.positionId);
   const problem = startingXIProblem(starters.map((p) => p.positionId));
@@ -64,6 +74,7 @@ function SquadBoard({ club }: { club: Club }) {
       if (!res.ok) return setMessage({ text: await errorText(res, "That didn't work. Try again."), bad: true });
       setSelected(null);
       setSelling(false);
+      if (!path.endsWith("sell")) setPickedCaptain(null);
       // a sale keeps unsaved lineup edits, minus the player who left
       setEdited((e) => (path.endsWith("sell") ? e?.filter((id) => id !== (body as { playerId: number }).playerId) ?? null : null));
       await reload();
@@ -78,7 +89,8 @@ function SquadBoard({ club }: { club: Club }) {
   const entry = club.players.find((p) => p.player.id === selected);
   const value = all.reduce((n, p) => n + Number(p.nowCost), 0);
   const token = (p: (typeof all)[number]) => (
-    <PlayerToken player={p} momentum={momentum} size={50} note={formatPrice(p.nowCost)} selected={selected === p.id}
+    <PlayerToken player={p} momentum={momentum} size={44} note={<PriceTick id={p.id} value={p.nowCost} from={lastPrices?.[p.id]} />} selected={selected === p.id}
+      card={{ captain: p.id === captain, inForm: isInForm(club.gameweeks.get(p.id)) }}
       dimmed={selected !== null && selected !== p.id && !swapped(selected, p.id)} onPick={() => pick(p.id)} />
   );
 
@@ -93,14 +105,15 @@ function SquadBoard({ club }: { club: Club }) {
         <div className="min-w-0">
           <div className="panel mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3">
             <span className="font-display text-4xl font-extrabold">{formation(starters.map((p) => p.positionId))}</span>
-            <p className={`flex-1 basis-40 ${problem ? "text-level" : "text-dim"}`}>{problem ?? (edited ? "Changes not saved yet" : "This is your saved lineup")}</p>
+            <p className={`flex-1 basis-40 ${problem ? "text-level" : "text-dim"}`}>{problem ?? (changed ? "Changes not saved yet" : captain === null ? "Pick a starter to make him captain: he counts a little extra in matches" : "This is your saved lineup")}</p>
             <div className="flex flex-wrap gap-2">
-              <button className="btn btn-quiet btn-small" disabled={busy} onClick={() => change(bestXI(all).map((p) => p.id))}>Auto-pick</button>
-              {edited && <button className="btn btn-quiet btn-small" disabled={busy} onClick={() => { setEdited(null); setSelected(null); }}>Undo</button>}
-              <button className="btn btn-small" disabled={!edited || problem !== null || busy} onClick={() => send("/api/squads/lineup", "PATCH", { startingPlayerIds: xi }, "Lineup saved")}>Save lineup</button>
+              <button className="btn btn-quiet btn-small" disabled={busy} onClick={() => { const best = bestXI(all); change(best.map((p) => p.id)); setPickedCaptain([...best].sort((a, b) => b.totalPoints - a.totalPoints)[0].id); }}>Auto-pick</button>
+              {changed && <button className="btn btn-quiet btn-small" disabled={busy} onClick={() => { setEdited(null); setPickedCaptain(null); setSelected(null); }}>Undo</button>}
+              <button className="btn btn-small" disabled={!changed || problem !== null || busy} onClick={() => send("/api/squads/lineup", "PATCH", { startingPlayerIds: xi, captainId: captain }, "Lineup saved")}>Save lineup</button>
             </div>
           </div>
-          <Pitch players={starters} className="h-[36rem]" token={token} />
+          <Pitch players={starters} className="h-[42rem]" token={token} />
+          <p className="mt-2 text-sm text-dim">Borders show positions. <strong className="text-ink">C</strong> is your captain. <Icon name="flame" size={13} className="inline text-turf" /> means in form: five or more points a week lately.</p>
         </div>
 
         {entry && !message && (
@@ -113,20 +126,24 @@ function SquadBoard({ club }: { club: Club }) {
         <aside className="grid gap-4 lg:sticky lg:top-4">
           <section className="panel px-3 py-4" aria-label="Bench">
             <h2 className="px-2">Bench</h2>
-            {bench.length ? <div className="mt-2 grid grid-cols-4 gap-y-1 lg:grid-cols-2">{bench.map((p) => <div key={p.id} className="flex min-w-0 justify-center">{token(p)}</div>)}</div> : <p className="px-2 pt-2 text-dim">Nobody on the bench.</p>}
+            {bench.length ? <div className="mt-2 grid grid-cols-4 gap-1 lg:grid-cols-2">{bench.map((p) => <div key={p.id} className="flex min-w-0 justify-center">{token(p)}</div>)}</div> : <p className="px-2 pt-2 text-dim">Nobody on the bench.</p>}
           </section>
           <p role="status" className={message ? `panel px-5 py-3 font-semibold max-lg:fixed max-lg:inset-x-4 max-lg:bottom-20 max-lg:z-30 ${message.bad ? "text-down" : "text-up"}` : "sr-only"}>{message?.text}</p>
           <div id="player" className="scroll-mt-4"><Panel>
             {entry ? (
-              <div>
+              <div key={entry.player.id} className="feed-in">
                 <div className="flex items-center gap-4"><Shirt club={entry.player.team.shortName} size={64} /><div className="min-w-0"><h2 className="!text-3xl">{entry.player.name}</h2><p className="mt-1 text-dim">{getPositionLabel(entry.player.positionId)}, {entry.player.team.name}</p></div></div>
                 <dl className="mt-5">
-                  {([["Price now", formatPrice(entry.player.nowCost)], ["You paid", formatPrice(entry.purchasePrice)], ["Since signing", <Change key="c" value={Math.round((Number(entry.player.nowCost) - Number(entry.purchasePrice)) * 10) / 10} />], ["Points", entry.player.totalPoints],
+                  {([["Price now", formatPrice(entry.player.nowCost)], ["You paid", formatPrice(entry.purchasePrice)], ["Since signing", <Change key="c" value={Math.round((Number(entry.player.nowCost) - Number(entry.purchasePrice)) * 10) / 10} />], ["Season points", entry.player.totalPoints], ["Picked by", `${entry.player.selectedByPercent}% of FPL`],
                     ...(entry.player.positionId >= 3 ? [["Goals", entry.player.goalsScored], ["Assists", entry.player.assists]] : [["Clean sheets", entry.player.cleanSheets], ["Goals conceded", entry.player.goalsConceded]])] as [string, React.ReactNode][]).map(([k, v]) => (
                     <div key={k} className="flex justify-between border-t border-line py-2"><dt className="text-dim">{k}</dt><dd className="font-semibold">{v}</dd></div>
                   ))}
                 </dl>
+                {club.gameweeks.get(entry.player.id)?.length ? <div className="border-t border-line pt-4"><FormChart weeks={club.gameweeks.get(entry.player.id)!} /></div> : null}
                 <div className="mt-4 grid gap-2">
+                  {xi.includes(entry.player.id) && (entry.player.id === captain
+                    ? <p className="text-center font-semibold">He&apos;s your captain</p>
+                    : <button className="btn" disabled={busy} onClick={() => { setPickedCaptain(entry.player.id); setMessage(null); }}>Make captain</button>)}
                   {xi.includes(entry.player.id)
                     ? <button className="btn btn-quiet" onClick={() => change(xi.filter((id) => id !== entry.player.id))}>Move to bench</button>
                     : xi.length < 11 && withinXILimits(positions([...xi, entry.player.id])) && <button className="btn" onClick={() => change([...xi, entry.player.id])}>Start him</button>}

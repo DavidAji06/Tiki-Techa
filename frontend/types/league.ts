@@ -26,6 +26,12 @@ export interface LeagueFixture {
   match: Match | null;
 }
 
+/** GET /api/fixtures/next-gameweek: when the next real gameweek's first match starts */
+export interface NextGameweek {
+  gameweek: number;
+  kickoff: string;
+}
+
 /** One row of GET /api/players/price-movements?days=7 */
 export interface PriceMovement {
   playerId: number;

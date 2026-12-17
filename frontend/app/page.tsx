@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useChosenAi } from "@/components/AiPicker";
 import ClubGate, { CreateSquad } from "@/components/ClubGate";
+import Countdown from "@/components/Countdown";
 import Crest from "@/components/Crest";
 import Icon from "@/components/Icon";
 import LeagueTable, { signed } from "@/components/LeagueTable";
@@ -20,6 +21,7 @@ import { formatPrice } from "@/lib/api";
 import { DEMO_TOKEN } from "@/lib/demoToken";
 import { dailyMarketAvailable, fromMySide, startedByMe, streak } from "@/lib/match";
 import { milestones } from "@/lib/milestones";
+import { useSeen } from "@/lib/seen";
 import { SQUAD_SIZE, formation, ordinal, startingXIProblem } from "@/lib/positions";
 import { Player } from "@/types/player";
 
@@ -128,9 +130,11 @@ function Hub({ club }: { club: Club }) {
   const movers = [...club.players].map((p) => ({ ...p, change: club.movements ? club.movements.get(p.player.id) ?? 0 : Number(p.player.nowCost) - Number(p.purchasePrice) }))
     .filter((p) => p.change).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 5);
   const goals = milestones(club);
+  const newest = Math.max(0, ...club.matches.map((m) => m.id));
+  const { before: lastResult } = useSeen("result", newest);
+  const added = lastResult === null ? 0 : club.matches.filter((m) => m.id > lastResult).length;
 
   function dismiss() {
-    const newest = Math.max(...club.matches.map((m) => m.id));
     try { localStorage.setItem(seenKey, String(newest)); } catch { /* shows again next time */ }
     setSeen(newest);
   }
@@ -149,6 +153,8 @@ function Hub({ club }: { club: Club }) {
           <button onClick={dismiss} className="btn btn-quiet btn-small">Dismiss</button>
         </section>
       )}
+
+      {club.nextGameweek && <div className="panel mb-4 px-5 py-3 sm:px-7"><Countdown next={club.nextGameweek} /></div>}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
         <section className="panel grid min-w-0 overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -203,7 +209,7 @@ function Hub({ club }: { club: Club }) {
             { label: "Squad value", value: formatPrice(value) },
             { label: "To spend", value: formatPrice(club.squad.budgetRemaining) },
           ]} />
-          <div><p className="mb-1 text-sm text-dim">Last five</p><Form form={results.slice(0, 5).map((r) => r.outcome).reverse().join("")} /></div>
+          <div><p className="mb-1 text-sm text-dim">Last five</p><Form form={results.slice(0, 5).map((r) => r.outcome).reverse().join("")} added={added} key={newest} /></div>
         </div>
       </div>
 

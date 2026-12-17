@@ -139,7 +139,7 @@ public class TransferService {
     }
 
     @Transactional
-    public void setLineup(Long userId, List<Integer> startingPlayerIds) {
+    public void setLineup(Long userId, List<Integer> startingPlayerIds, Integer captainId) {
         Squad squad = squadRepository.findByUserId(userId);
         if (squad == null) {
             throw new IllegalStateException("No squad found for this user");
@@ -164,10 +164,15 @@ public class TransferService {
         }
 
         LineupRules.validateStartingXI(startingPlayers);
+        if (captainId != null && !startingPlayerIds.contains(captainId)) {
+            throw new IllegalArgumentException("The captain must be in the starting XI");
+        }
 
         // apply: starting for the chosen 11, bench for everyone else
         for (SquadPlayer sp : allSquadPlayers) {
-            sp.setStarting(startingPlayerIds.contains(sp.getPlayer().getId()));
+            Integer playerId = sp.getPlayer().getId();
+            sp.setStarting(startingPlayerIds.contains(playerId));
+            sp.setCaptain(sp.isStarting() && (captainId == null ? sp.isCaptain() : captainId.equals(playerId)));
             squadPlayerRepository.save(sp);
         }
     }

@@ -21,6 +21,11 @@ public interface MatchRepository extends JpaRepository<Match, Long> {
 
     boolean existsByLeagueKey(String leagueKey);
 
+    /** Every match between two squads, league or friendly, oldest first. */
+    @Query("select m from Match m where (m.homeSquad.id = :a and m.awaySquad.id = :b) "
+            + "or (m.homeSquad.id = :b and m.awaySquad.id = :a) order by m.playedAt, m.id")
+    List<Match> findBetween(@Param("a") Long a, @Param("b") Long b);
+
     /** The given squad's most recent matches, home or away, newest first. */
     @Query("select m from Match m where m.homeSquad.id = :squadId or m.awaySquad.id = :squadId order by m.playedAt desc, m.id desc limit 20")
     List<Match> findRecentBySquadId(@Param("squadId") Long squadId);

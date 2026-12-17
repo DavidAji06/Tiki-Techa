@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import Crest from "@/components/Crest";
+import Versus from "@/components/Versus";
 import { useReveal } from "@/components/fx/Reveal";
 import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
@@ -13,9 +13,9 @@ import { Match } from "@/types/match";
 
 export interface Opponent { squadId: number; username: string; ai?: boolean }
 
-/** Starts a match from a button press: the reveal opens on the click, the match is played behind it, then the match centre appears. */
+/** Starts a match from a button press: the versus screen opens on the click, kicking off plays the match behind it, then the match centre appears. */
 export function usePlay(club: Club) {
-  const { authFetch } = useAuth();
+  const { authFetch, username } = useAuth();
   const { reload } = useClub();
   const reveal = useReveal();
   const router = useRouter();
@@ -24,30 +24,25 @@ export function usePlay(club: Club) {
 
   async function play(e: React.MouseEvent<HTMLElement>, opponent: Opponent, options: { league?: boolean; home?: boolean } = {}) {
     if (playing) return;
-    const at = clickPoint(e);
-    const me = club.squad.user?.username ?? club.squads.find((s) => s.id === club.squad.id)?.username ?? "You";
     const home = !opponent.ai && options.home !== false;
-    const sides = home ? [me, opponent.username] : [opponent.username, me];
+    const league = Boolean(options.league);
+    let decide: (kickOff: boolean) => void = () => {};
+    const decision = new Promise<boolean>((resolve) => { decide = resolve; });
     setPlaying(true);
     setError(null);
     try {
-      await reveal(at, (
-        <div className="grid w-full max-w-4xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-4 text-center font-display font-extrabold sm:gap-10">
-          <div className="flex min-w-0 flex-col items-center gap-4"><Crest name={sides[0]} size={120} /><span className="max-w-full truncate text-3xl sm:text-5xl">{sides[0]}</span></div>
-          <span className="text-4xl sm:text-6xl">v</span>
-          <div className="flex min-w-0 flex-col items-center gap-4"><Crest name={sides[1]} size={120} /><span className="max-w-full truncate text-3xl sm:text-5xl">{sides[1]}</span></div>
-        </div>
-      ), async () => {
+      await reveal(clickPoint(e), <Versus club={club} me={username ?? "You"} opponent={opponent} league={league} home={home} onDecide={decide} />, async () => {
+        if (!(await decision)) return;
         const res = await authFetch(apiUrl("/api/matches"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ opponentSquadId: opponent.squadId, league: Boolean(options.league), home }),
+          body: JSON.stringify({ opponentSquadId: opponent.squadId, league, home }),
         });
         if (!res.ok) throw new Error(await errorText(res, "The match couldn't be played. Try again."));
         const match = (await res.json()) as Match;
         saveBefore(match.id, {
           prices: Object.fromEntries(club.players.filter((p) => p.starting).map((p) => [p.player.id, Number(p.player.nowCost)])),
-          table: options.league && club.league ? club.league.table.map((r) => r.squadId) : null,
+          table: league && club.league ? club.league.table.map((r) => r.squadId) : null,
         });
         await reload();
         router.push(`/matches/${match.id}`);

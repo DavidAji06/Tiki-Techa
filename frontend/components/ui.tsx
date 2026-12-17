@@ -55,9 +55,21 @@ export function OutcomeMark({ outcome }: { outcome: Outcome }) {
   return <span title={label} className={`inline-grid size-6 place-items-center rounded text-sm font-bold ${style}`}>{outcome}</span>;
 }
 
-export function Form({ form }: { form: string }) {
+/** Recent results, latest last. The last `added` are new since they were last seen: they pop in and the others make room. */
+export function Form({ form, added = 0 }: { form: string; added?: number }) {
   if (!form) return <span className="text-dim">None yet</span>;
-  return <span className="inline-flex gap-1">{[...form].map((o, i) => <OutcomeMark key={i} outcome={o as Outcome} />)}</span>;
+  const fresh = Math.min(added, form.length);
+  // the row only moves along once it is full; until then new results land in empty space
+  const moves = fresh > 0 && form.length === 5;
+  return (
+    <span className="inline-flex gap-1">
+      {[...form].map((o, i) => (
+        <span key={i} className={`inline-flex ${i >= form.length - fresh ? "pop-in" : moves ? "form-shift" : ""}`} style={moves ? { "--added": fresh } as React.CSSProperties : undefined}>
+          <OutcomeMark outcome={o as Outcome} />
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export function Change({ value, className = "" }: { value: number; className?: string }) {

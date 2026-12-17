@@ -10,8 +10,8 @@ const RevealContext = createContext<Reveal | undefined>(undefined);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Click path reveal. Uncovers `content` in a circle growing from the click, runs `work` behind it
- * (load, navigate), then clears to show the new page. The wait is hidden inside the transition.
+ * Click path reveal. Uncovers `content` in a circle growing from the click and keeps it up while `work`
+ * runs (wait for an answer, load, navigate), then clears to show the page behind it.
  */
 export function RevealProvider({ children }: { children: ReactNode }) {
   const [scene, setScene] = useState<Scene | null>(null);
@@ -20,30 +20,32 @@ export function RevealProvider({ children }: { children: ReactNode }) {
   const reveal = useCallback<Reveal>(async (at, content, work) => {
     if (busy.current) return;
     busy.current = true;
+    const opener = document.activeElement as HTMLElement | null;
     const base = { ...at, content, leaving: false };
     try {
       flushSync(() => setScene({ ...base, open: false }));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       setScene({ ...base, open: true });
-      // long enough to read who is playing, however fast the server answers
-      await Promise.all([work(), wait(1300)]);
+      await work();
       await wait(120);
       setScene({ ...base, open: true, leaving: true });
       await wait(320);
     } finally {
-      setScene(null);
+      flushSync(() => setScene(null));
       busy.current = false;
+      // a moment later: the button stays disabled until whoever called this has finished
+      setTimeout(() => { if (opener?.isConnected) opener.focus({ preventScroll: true }); }, 50);
     }
   }, []);
 
   return (
     <RevealContext.Provider value={reveal}>
-      {children}
+      <div className="contents" inert={scene !== null}>{children}</div>
       {scene && (
-        // two circles: a lime edge runs ahead of the pitch-green scene
-        <div className="reveal fixed inset-0 z-50 bg-turf" data-open={scene.open} data-leaving={scene.leaving} role="status"
+        // two circles: a lime edge runs ahead of the scene
+        <div className="reveal fixed inset-0 z-50 bg-turf" data-open={scene.open} data-leaving={scene.leaving} role="dialog" aria-modal="true" aria-label="Before the match"
           style={{ "--rx": `${scene.x}px`, "--ry": `${scene.y}px` } as React.CSSProperties}>
-          <div className="reveal grid size-full place-items-center bg-grass text-ink" style={{ transitionDelay: "50ms" }} data-open={scene.open}>{scene.content}</div>
+          <div className="reveal size-full overflow-y-auto overscroll-contain bg-ground text-ink" style={{ transitionDelay: "50ms" }} data-open={scene.open}>{scene.content}</div>
         </div>
       )}
     </RevealContext.Provider>

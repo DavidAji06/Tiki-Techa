@@ -2,6 +2,7 @@ package com.tikitecha.backend.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -107,12 +108,16 @@ public class AiManagerService {
         Map<Integer, SquadPlayer> current = squadPlayerRepository.findBySquadId(squad.getId()).stream()
                 .collect(Collectors.toMap(sp -> sp.getPlayer().getId(), Function.identity()));
         List<Player> wanted = Stream.concat(selection.starters().stream(), selection.bench().stream()).toList();
+        // the same small boost users get from a captain
+        Player captain = selection.starters().stream().filter(p -> p.getPositionId() >= LineupRules.MID)
+                .max(Comparator.comparingDouble(AiSquadBuilder::score)).orElse(null);
         for (Player player : wanted) {
             SquadPlayer entry = Optional.ofNullable(current.remove(player.getId())).orElseGet(SquadPlayer::new);
             entry.setSquad(squad);
             entry.setPlayer(player);
             entry.setPurchasePrice(player.getNowCost());
             entry.setStarting(selection.starters().contains(player));
+            entry.setCaptain(player == captain);
             squadPlayerRepository.save(entry);
         }
         squadPlayerRepository.deleteAll(current.values()); // whoever is left is no longer wanted

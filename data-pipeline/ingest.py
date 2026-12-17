@@ -2,6 +2,7 @@ import os
 
 import requests
 import psycopg2
+from psycopg2.extras import execute_values
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -11,6 +12,9 @@ FPL_BASE_URL = "https://fantasy.premierleague.com/api"
 
 # keep in sync with MatchService.MIN_PRICE in the backend
 MIN_PRICE = Decimal("3.5")
+
+# how many recent gameweeks of per-player stats are kept, for form
+FORM_GAMEWEEKS = 5
 
 # without a timeout, one hung request would stop the daily refresh for good
 TIMEOUT_SECONDS = 30
@@ -164,13 +168,35 @@ def upsert_fixtures(cursor, fixtures):
             (fixture_id, home_team_id, away_team_id, kickoff_time, gameweek)
         )
 
-def count_gameweeks_played(fixtures, at):
-    """Number of gameweeks that had kicked off by the given time."""
-    return len({
+def gameweeks_started(fixtures, at):
+    """The gameweeks that had kicked off by the given time, in order."""
+    return sorted({
         fixture["event"] for fixture in fixtures
         if fixture.get("event") is not None and fixture.get("kickoff_time")
         and datetime.fromisoformat(fixture["kickoff_time"]) < at
     })
+
+def fetch_recent_gameweeks(gameweeks):
+    """Rows for player_gameweeks: every player's stats in each of the given gameweeks."""
+    rows = []
+    for gameweek in gameweeks:
+        response = requests.get(f"{FPL_BASE_URL}/event/{gameweek}/live/", timeout=TIMEOUT_SECONDS)
+        response.raise_for_status()
+        for element in response.json()["elements"]:
+            stats = element["stats"]
+            rows.append((element["id"], gameweek, stats["total_points"], stats["minutes"],
+                         stats["goals_scored"], stats["assists"]))
+    return rows
+
+def replace_recent_gameweeks(cursor, rows):
+    # replaced as a whole, so old gameweeks (and last season's) never linger
+    cursor.execute("DELETE FROM player_gameweeks")
+    if rows:
+        execute_values(
+            cursor,
+            "INSERT INTO player_gameweeks (player_id, gameweek, points, minutes, goals, assists) VALUES %s",
+            rows
+        )
 
 def save_refresh(cursor, refreshed_at, gameweeks_played):
     # one row (see DataRefresh in the backend): the gameweeks the players' season totals cover
@@ -198,6 +224,11 @@ def main():
     fixtures_response.raise_for_status()
     fixtures = fixtures_response.json()
 
+    started = gameweeks_started(fixtures, fetched_at)
+    recent = started[-FORM_GAMEWEEKS:]
+    print(f"Fetching player stats for gameweeks {recent}...")
+    recent_rows = fetch_recent_gameweeks(recent)
+
     conn = psycopg2.connect(
         host=os.environ.get("DB_HOST", "localhost"),
         port=5432,
@@ -217,9 +248,10 @@ def main():
             print(f"Upserting {len(fixtures)} fixtures...")
             upsert_fixtures(cursor, fixtures)
 
-            gameweeks_played = count_gameweeks_played(fixtures, fetched_at)
-            save_refresh(cursor, fetched_at, gameweeks_played)
-            print(f"Player stats cover {gameweeks_played} gameweeks")
+            replace_recent_gameweeks(cursor, recent_rows)
+
+            save_refresh(cursor, fetched_at, len(started))
+            print(f"Player stats cover {len(started)} gameweeks")
 
         conn.commit()
         print("Done — all data committed.")

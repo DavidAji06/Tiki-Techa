@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import PriceTick from "@/components/PriceTick";
 import Shirt from "@/components/Shirt";
 import CylinderCarousel from "@/components/fx/CylinderCarousel";
 import { Change, EmptyState, Figures, Page, PageHeader, Panel, Skeleton } from "@/components/ui";
@@ -9,6 +10,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useClub } from "@/context/ClubContext";
 import { apiUrl, errorText, formatPrice } from "@/lib/api";
 import { MAX_PER_TEAM, POSITION_IDS, SQUAD_LIMITS, SQUAD_SIZE, countByPosition, getPositionLabel } from "@/lib/positions";
+import { useSeen } from "@/lib/seen";
 import { Player } from "@/types/player";
 
 const PER_PAGE = 20;
@@ -32,8 +34,14 @@ export default function MarketPage() {
   const [buying, setBuying] = useState<number | null>(null);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
+  const club = state.status === "ready" ? state.club : null;
+  const movements = club?.movements ?? null;
+  // prices are fetched again whenever the price log shows that something moved
+  const pulse = movements ? JSON.stringify([...movements]) : "";
+  const loading = state.status === "loading";
+
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || loading) return;
     let cancelled = false;
     // public endpoint: visitors can browse, so a plain fetch is enough outside the demo
     (demo ? authFetch(apiUrl("/api/players")) : fetch(apiUrl("/api/players")))
@@ -41,10 +49,8 @@ export default function MarketPage() {
       .then((data) => { if (!cancelled) { setPlayers(data); setFailed(false); } })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
-  }, [ready, demo, authFetch, attempt]);
+  }, [ready, loading, demo, authFetch, attempt, pulse]);
 
-  const club = state.status === "ready" ? state.club : null;
-  const movements = club?.movements ?? null;
   const set = (patch: Partial<typeof EMPTY>) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
 
   const featured = useMemo(() => {
@@ -55,6 +61,8 @@ export default function MarketPage() {
   const showingRisers = Boolean(movements && featured.length && movements.get(featured[0].id)! > 0);
 
   const teams = useMemo(() => [...new Map(players?.map((p) => [p.team.id, p.team.name]))].sort((a, b) => a[1].localeCompare(b[1])), [players]);
+
+  const { before: lastPrices } = useSeen("prices", useMemo(() => players && Object.fromEntries(players.map((p) => [p.id, Number(p.nowCost)])), [players]));
 
   if (failed && !players) return <Page><h1 className="mb-6">Market</h1><Panel><EmptyState title="The market couldn't be loaded" action={<button className="btn" onClick={() => setAttempt((a) => a + 1)}>Try again</button>}>The game server isn&apos;t answering. Check that the backend is running.</EmptyState></Panel></Page>;
   if (!players) return <Skeleton />;
@@ -149,7 +157,7 @@ export default function MarketPage() {
               {found.slice((current - 1) * PER_PAGE, current * PER_PAGE).map((p) => (
                 <tr key={p.id}>
                   <td className="w-full max-w-0"><span className="flex items-center gap-3"><Shirt club={p.team.shortName} size={34} /><span className="min-w-0"><span className="block truncate font-semibold">{p.name}</span><span className="block truncate text-sm text-dim">{getPositionLabel(p.positionId)}, {p.team.name}</span></span></span></td>
-                  <td className="num font-display text-xl font-bold">{formatPrice(p.nowCost)}</td>
+                  <td className="num font-display text-xl font-bold"><PriceTick id={p.id} value={p.nowCost} from={lastPrices?.[p.id]} /></td>
                   {movements && <td className="max-md:hidden">{movements.get(p.id) ? <Change value={movements.get(p.id)!} /> : null}</td>}
                   <td className="num max-sm:hidden">{p.totalPoints}</td><td className="num text-dim max-md:hidden">{p.goalsScored}</td><td className="num text-dim max-md:hidden">{p.assists}</td>
                   <td className="num">{action(p)}</td>

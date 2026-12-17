@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -26,12 +28,14 @@ import com.tikitecha.backend.model.DataRefresh;
 import com.tikitecha.backend.model.Match;
 import com.tikitecha.backend.model.MatchEvent;
 import com.tikitecha.backend.model.MatchEventType;
+import com.tikitecha.backend.model.MatchPerformance;
 import com.tikitecha.backend.model.Player;
 import com.tikitecha.backend.model.PriceChange;
 import com.tikitecha.backend.model.Squad;
 import com.tikitecha.backend.model.SquadPlayer;
 import com.tikitecha.backend.repository.DataRefreshRepository;
 import com.tikitecha.backend.repository.MatchEventRepository;
+import com.tikitecha.backend.repository.MatchPerformanceRepository;
 import com.tikitecha.backend.repository.MatchRepository;
 import com.tikitecha.backend.repository.PlayerRepository;
 import com.tikitecha.backend.repository.PriceChangeRepository;
@@ -57,6 +61,7 @@ public class MatchService {
     private final ValuationClient valuationClient;
     private final DataRefreshRepository dataRefreshRepository;
     private final PriceChangeRepository priceChangeRepository;
+    private final MatchPerformanceRepository matchPerformanceRepository;
     private final TransactionTemplate transactionTemplate;
 
     private static final Logger log = LoggerFactory.getLogger(MatchService.class);
@@ -80,6 +85,12 @@ public class MatchService {
     // clean sheets count for most of a defense rating; just a guess value, but may change
     static final double GOALS_CONCEDED_WEIGHT = 0.1;
 
+    // how much more a captain's goals and assists (or clean sheets) count towards his side's rating
+    static final double CAPTAIN_WEIGHT = 1.25;
+    // and how much likelier he is than any other attacker to be the one who scores
+    private static final double CAPTAIN_SCORER_WEIGHT = 1.5;
+    private static final double ASSIST_CHANCE = 0.75;
+
     public MatchService(
             SquadPlayerRepository squadPlayerRepository,
             MatchRepository matchRepository,
@@ -89,6 +100,7 @@ public class MatchService {
             ValuationClient valuationClient,
             DataRefreshRepository dataRefreshRepository,
             PriceChangeRepository priceChangeRepository,
+            MatchPerformanceRepository matchPerformanceRepository,
             PlatformTransactionManager transactionManager
     ) {
         this.squadPlayerRepository = squadPlayerRepository;
@@ -99,6 +111,7 @@ public class MatchService {
         this.valuationClient = valuationClient;
         this.dataRefreshRepository = dataRefreshRepository;
         this.priceChangeRepository = priceChangeRepository;
+        this.matchPerformanceRepository = matchPerformanceRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -219,11 +232,14 @@ public class MatchService {
             match.setPricesUpdated(movePrices);
             matchRepository.save(match);
 
-            List<Integer> scorerPlayerIds = generateMatchEvents(match, score.homeGoals(), score.awayGoals(),
+            List<MatchEvent> events = generateMatchEvents(match, score.homeGoals(), score.awayGoals(),
                     homeStarters, awayStarters);
+            savePerformances(match, true, homeStarters, events);
+            savePerformances(match, false, awayStarters, events);
 
             if (movePrices) {
-                updatePlayerValuations(match, predictions, scorerPlayerIds);
+                updatePlayerValuations(match, predictions, events.stream()
+                        .filter(e -> e.getEventType() == MatchEventType.GOAL).map(e -> e.getPlayer().getId()).toList());
             }
             return match;
         });
@@ -299,10 +315,14 @@ public class MatchService {
     }
 
 
+    private static double captainWeight(SquadPlayer sp) {
+        return sp.isCaptain() ? CAPTAIN_WEIGHT : 1.0;
+    }
+
     public static double calculateAttackRating(List<SquadPlayer> startingXI) {
     return startingXI.stream()
             .filter(sp -> sp.getPlayer().getPositionId() == 3 || sp.getPlayer().getPositionId() == 4)
-            .mapToDouble(sp -> sp.getPlayer().getGoalsScored() + sp.getPlayer().getAssists())
+            .mapToDouble(sp -> (sp.getPlayer().getGoalsScored() + sp.getPlayer().getAssists()) * captainWeight(sp))
             .average()
             .orElse(0.0);
     }
@@ -313,7 +333,7 @@ public class MatchService {
                 .toList();
 
         double avgCleanSheets = defenders.stream()
-                .mapToDouble(sp -> sp.getPlayer().getCleanSheets())
+                .mapToDouble(sp -> sp.getPlayer().getCleanSheets() * captainWeight(sp))
                 .average()
                 .orElse(0.0);
 
@@ -351,62 +371,95 @@ public class MatchService {
         return goals - 1;
     }
 
-    /** @return the ids of every goalscorer (one entry per goal) */
-    private List<Integer> generateMatchEvents(Match match, int homeGoals, int awayGoals,
-                                              List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
-        List<Integer> scorers = new ArrayList<>();
-        generateGoalEvents(match, true, homeGoals, homeStarters, scorers);
-        generateGoalEvents(match, false, awayGoals, awayStarters, scorers);
-        generateCardEvents(match, true, homeStarters);
-        generateCardEvents(match, false, awayStarters);
-        return scorers;
+    /** Saves and returns the match's goals and cards. */
+    private List<MatchEvent> generateMatchEvents(Match match, int homeGoals, int awayGoals,
+                                                 List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
+        List<MatchEvent> events = new ArrayList<>();
+        generateGoalEvents(match, true, homeGoals, homeStarters, events);
+        generateGoalEvents(match, false, awayGoals, awayStarters, events);
+        generateCardEvents(match, true, homeStarters, events);
+        generateCardEvents(match, false, awayStarters, events);
+        matchEventRepository.saveAll(events);
+        return events;
     }
 
-    private void generateGoalEvents(Match match, boolean homeSide, int goalCount, List<SquadPlayer> starters, List<Integer> scorers) {
-        List<SquadPlayer> attackers = starters.stream()
-                .filter(sp -> sp.getPlayer().getPositionId() == 3 || sp.getPlayer().getPositionId() == 4)
-                .toList();
+    private void generateGoalEvents(Match match, boolean homeSide, int goalCount, List<SquadPlayer> starters, List<MatchEvent> events) {
+        List<SquadPlayer> attackers = starters.stream().filter(MatchService::isAttacker).toList();
 
         if (attackers.isEmpty()) {
             return; // should never happen but just in case
         }
 
         for (int i = 0; i < goalCount; i++) {
-            SquadPlayer scorer = attackers.get(random.nextInt(attackers.size()));
-            scorers.add(scorer.getPlayer().getId());
-
-            MatchEvent event = new MatchEvent();
-            event.setMatch(match);
-            event.setHomeSide(homeSide);
-            event.setPlayer(scorer.getPlayer());
-            event.setEventType(MatchEventType.GOAL);
-            event.setMinute(random.nextInt(90) + 1);
-            matchEventRepository.save(event);
+            SquadPlayer scorer = pickWeighted(attackers, sp -> sp.isCaptain() ? CAPTAIN_SCORER_WEIGHT : 1.0);
+            MatchEvent event = newEvent(match, homeSide, scorer, MatchEventType.GOAL);
+            if (random.nextDouble() < ASSIST_CHANCE) {
+                // anyone but the keeper and the scorer, though usually another attacker
+                List<SquadPlayer> creators = starters.stream()
+                        .filter(sp -> sp != scorer && sp.getPlayer().getPositionId() != LineupRules.GK).toList();
+                event.setAssistPlayer(pickWeighted(creators, sp -> isAttacker(sp) ? 3.0 : 1.0).getPlayer());
+            }
+            events.add(event);
         }
     }
 
-    private void generateCardEvents(Match match, boolean homeSide, List<SquadPlayer> starters) {
+    private void generateCardEvents(Match match, boolean homeSide, List<SquadPlayer> starters, List<MatchEvent> events) {
         for (SquadPlayer sp : starters) {
             double roll = random.nextDouble();
 
             if (roll < 0.03) { // 3% chance of a yellow card per player
-                MatchEvent event = new MatchEvent();
-                event.setMatch(match);
-                event.setHomeSide(homeSide);
-                event.setPlayer(sp.getPlayer());
-                event.setEventType(MatchEventType.YELLOW_CARD);
-                event.setMinute(random.nextInt(90) + 1);
-                matchEventRepository.save(event);
+                events.add(newEvent(match, homeSide, sp, MatchEventType.YELLOW_CARD));
             } else if (roll < 0.031) { // additional ~0.1% chance of a red card
-                MatchEvent event = new MatchEvent();
-                event.setMatch(match);
-                event.setHomeSide(homeSide);
-                event.setPlayer(sp.getPlayer());
-                event.setEventType(MatchEventType.RED_CARD);
-                event.setMinute(random.nextInt(90) + 1);
-                matchEventRepository.save(event);
+                events.add(newEvent(match, homeSide, sp, MatchEventType.RED_CARD));
             }
         }
+    }
+
+    private static MatchEvent newEvent(Match match, boolean homeSide, SquadPlayer sp, MatchEventType type) {
+        MatchEvent event = new MatchEvent();
+        event.setMatch(match);
+        event.setHomeSide(homeSide);
+        event.setPlayer(sp.getPlayer());
+        event.setEventType(type);
+        event.setMinute(random.nextInt(90) + 1);
+        return event;
+    }
+
+    private static boolean isAttacker(SquadPlayer sp) {
+        return sp.getPlayer().getPositionId() == LineupRules.MID || sp.getPlayer().getPositionId() == LineupRules.FWD;
+    }
+
+    private static SquadPlayer pickWeighted(List<SquadPlayer> players, ToDoubleFunction<SquadPlayer> weight) {
+        double roll = random.nextDouble() * players.stream().mapToDouble(weight).sum();
+        for (SquadPlayer sp : players) {
+            roll -= weight.applyAsDouble(sp);
+            if (roll < 0) {
+                return sp;
+            }
+        }
+        return players.get(players.size() - 1); // only reachable through rounding
+    }
+
+    private void savePerformances(Match match, boolean homeSide, List<SquadPlayer> starters, List<MatchEvent> events) {
+        int scored = homeSide ? match.getHomeScore() : match.getAwayScore();
+        int conceded = homeSide ? match.getAwayScore() : match.getHomeScore();
+        // both squads can own the same player, so only this side's events are his
+        List<MatchEvent> ours = events.stream().filter(e -> e.getHomeSide() == homeSide).toList();
+
+        matchPerformanceRepository.saveAll(starters.stream().map(sp -> {
+            Player player = sp.getPlayer();
+            int goals = count(ours, e -> e.getEventType() == MatchEventType.GOAL && e.getPlayer() == player);
+            int assists = count(ours, e -> e.getAssistPlayer() == player);
+            boolean yellow = count(ours, e -> e.getEventType() == MatchEventType.YELLOW_CARD && e.getPlayer() == player) > 0;
+            boolean red = count(ours, e -> e.getEventType() == MatchEventType.RED_CARD && e.getPlayer() == player) > 0;
+            return new MatchPerformance(match, player, homeSide, sp.isCaptain(), PerformanceRatings.rate(
+                    player.getPositionId(), goals, assists, scored, conceded, yellow, red,
+                    random.nextDouble() * 1.2 - 0.6), goals, assists);
+        }).toList());
+    }
+
+    private static int count(List<MatchEvent> events, Predicate<MatchEvent> matching) {
+        return (int) events.stream().filter(matching).count();
     }
 
     /**

@@ -51,7 +51,7 @@ public class SquadController {
 
     /** Another manager's squad as anyone may see it: no budget and no purchase prices. */
     public record SquadDetail(SquadSummary summary, List<SquadMember> players) {}
-    public record SquadMember(Player player, boolean starting) {}
+    public record SquadMember(Player player, boolean starting, boolean captain) {}
 
     public SquadController(SquadRepository squadRepository, UserRepository userRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService, AiManagerService aiManagerService) {
         this.squadRepository = squadRepository;
@@ -105,7 +105,7 @@ public class SquadController {
                 .<ResponseEntity<?>>map(squad -> {
                     List<SquadPlayer> players = squadPlayerRepository.findBySquadId(id);
                     return ResponseEntity.ok(new SquadDetail(summarise(squad, players),
-                            players.stream().map(sp -> new SquadMember(sp.getPlayer(), sp.isStarting())).toList()));
+                            players.stream().map(sp -> new SquadMember(sp.getPlayer(), sp.isStarting(), sp.isCaptain())).toList()));
                 })
                 .orElseGet(() -> ResponseEntity.status(404).body("Squad not found"));
     }
@@ -152,7 +152,7 @@ public class SquadController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
 
         try {
-            transferService.setLineup(user.getId(), request.getStartingPlayerIds());
+            transferService.setLineup(user.getId(), request.getStartingPlayerIds(), request.getCaptainId());
             return ResponseEntity.ok("Lineup updated successfully");
         } catch (IllegalStateException | IllegalArgumentException e) {
             return ResponseEntity.status(400).body(e.getMessage());

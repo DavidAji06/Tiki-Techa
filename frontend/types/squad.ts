@@ -5,6 +5,7 @@ export interface SquadPlayerEntry {
   player: Player;
   purchasePrice: number;
   starting: boolean;
+  captain: boolean;
 }
 
 export interface Squad {
@@ -38,5 +39,5 @@ export interface SquadSummary {
 /** GET /api/squads/{id}: any manager's squad, without the private parts (budget, what they paid). */
 export interface SquadDetail {
   summary: SquadSummary;
-  players: { player: Player; starting: boolean }[];
+  players: { player: Player; starting: boolean; captain: boolean }[];
 }
