@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Crest from "@/components/Crest";
+import { AiTag } from "@/components/MatchType";
 import { Form, Movement } from "@/components/ui";
 import { useSeen } from "@/lib/seen";
 import { LeagueRow } from "@/types/league";
@@ -9,8 +10,12 @@ import { LeagueRow } from "@/types/league";
 const gd = (r: LeagueRow) => r.goalsFor - r.goalsAgainst;
 export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
-/** The standings. Managers slide from where they were when this table was last looked at to where they are now. */
+const NEARBY = 9;
+
+/** The standings. Managers slide from where they were when this table was last looked at to where they are now. Without `full` it has fewer columns and, on small screens, only the places around mine. */
 export default function LeagueTable({ rows, mySquadId, full = false }: { rows: LeagueRow[]; mySquadId: number; full?: boolean }) {
+  const first = Math.max(0, Math.min(rows.length - NEARBY, rows.findIndex((r) => r.squadId === mySquadId) - Math.floor(NEARBY / 2)));
+  const last = first + NEARBY;
   const { before, version } = useSeen("table", rows.map((r) => ({ id: r.squadId, played: r.played })));
   return (
     <div className="overflow-x-auto">
@@ -32,11 +37,11 @@ export default function LeagueTable({ rows, mySquadId, full = false }: { rows: L
             const added = was < 0 ? 0 : Math.max(0, r.played - before![was].played);
             return (
               // the version in the key restarts the animation when the table changes while it's on screen
-              <tr key={`${r.squadId}-${version}`} className={`${mine ? "bg-raised font-bold" : ""} ${shift ? `row-move ${shift > 0 ? "row-up" : "row-down"}` : ""}`}
+              <tr key={`${r.squadId}-${version}`} className={`${!full && (i < first || i >= last) ? "max-xl:hidden" : ""} ${mine ? "bg-raised font-bold" : ""} ${shift ? `row-move ${shift > 0 ? "row-up" : "row-down"}` : ""}`}
                 style={shift ? { "--shift": shift } as React.CSSProperties : undefined} aria-current={mine || undefined}>
                 <td className={`num !pr-0 font-display text-xl font-bold ${mine ? "text-turf" : ""}`}>{i + 1}</td>
                 <td className="!px-1"><Movement from={r.previousPosition} to={i + 1} /></td>
-                <td className="w-full max-w-0"><span className="flex items-center gap-3"><Crest name={r.username} size={full ? 32 : 26} /><Link href={`/managers/${r.squadId}`} className="truncate hover:text-turf hover:underline">{r.username}</Link></span></td>
+                <td className="w-full max-w-0"><span className="flex items-center gap-3"><Crest name={r.username} size={full ? 32 : 26} /><Link href={`/managers/${r.squadId}`} className="truncate hover:text-turf hover:underline">{r.username}</Link>{r.ai && <AiTag />}</span></td>
                 <td className={`num text-dim ${full ? "max-sm:hidden" : ""}`}>{r.played}</td>
                 {full && <><td className="num text-dim max-sm:hidden">{r.won}</td><td className="num text-dim max-sm:hidden">{r.drawn}</td><td className="num text-dim max-sm:hidden">{r.lost}</td><td className="num text-dim max-md:hidden">{r.goalsFor}</td><td className="num text-dim max-md:hidden">{r.goalsAgainst}</td></>}
                 {full && <td className="num">{signed(gd(r))}</td>}

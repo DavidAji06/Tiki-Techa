@@ -91,10 +91,6 @@ export function Movement({ from, to }: { from: number; to: number }) {
   );
 }
 
-export function Kind({ league }: { league: boolean }) {
-  return <span className={`whitespace-nowrap rounded px-2 py-0.5 text-sm font-semibold ${league ? "bg-raised text-turf" : "bg-raised text-dim"}`}>{league ? "League" : "Friendly"}</span>;
-}
-
 export function EmptyState({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-start gap-3 py-4">
@@ -123,8 +119,8 @@ export function Skeleton() {
 
 export function LeagueMissing() {
   return (
-    <EmptyState title="The league isn't available" action={<Link href="/matches" className="btn">Play a friendly</Link>}>
-      The game server didn&apos;t send the table. You can still play friendlies.
+    <EmptyState title="There's no league season right now" action={<Link href="/matches" className="btn">Play a friendly</Link>}>
+      The next one opens once its real gameweeks are known. You can play friendlies at any time.
     </EmptyState>
   );
 }

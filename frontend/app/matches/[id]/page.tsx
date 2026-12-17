@@ -6,14 +6,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import ClubGate from "@/components/ClubGate";
 import Crest, { crestColours } from "@/components/Crest";
 import Icon from "@/components/Icon";
-import PriceTick from "@/components/PriceTick";
 import Shirt from "@/components/Shirt";
-import { Change, EmptyState, Kind, Page, Panel, Skeleton } from "@/components/ui";
+import { Kind } from "@/components/MatchType";
+import { Change, EmptyState, Page, Panel, Skeleton } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { Club } from "@/context/ClubContext";
 import { apiUrl } from "@/lib/api";
-import { fromMySide, isWatched, markWatched, readBefore, withSides } from "@/lib/match";
-import { getPositionLabel } from "@/lib/positions";
+import { fromMySide, isWatched, markWatched, withSides } from "@/lib/match";
+import { MATCH_TYPES, PLANS, worth } from "@/lib/matchTypes";
+import { getPositionLabel, ordinal } from "@/lib/positions";
 import { Match, MatchEvent, Performance } from "@/types/match";
 
 export default function MatchPage() {
@@ -106,7 +107,7 @@ function MatchCentre({ match, club, events, performances, failed }: { match: Mat
 
   return (
     <Page>
-      <div className="mb-4 flex items-center justify-between gap-4"><Link href="/matches" className="link">All matches</Link><Kind league={match.league} /></div>
+      <div className="mb-4 flex items-center justify-between gap-4"><Link href={match.type ? "/fixtures" : "/matches"} className="link">{match.type ? "All fixtures" : "All matches"}</Link><span className="flex items-center gap-3 text-dim">{match.gameweek && `Gameweek ${match.gameweek}`}<Kind match={match} /></span></div>
       <section className="panel relative overflow-hidden">
         {/* at full time the scoreboard takes the winner's colours, from their side */}
         <div className={`absolute inset-0 transition-opacity duration-1000 ${winner ? "opacity-35" : "opacity-0"}`} aria-hidden="true"
@@ -157,6 +158,7 @@ function MatchCentre({ match, club, events, performances, failed }: { match: Mat
         </div>
       </section>
 
+      {over && match.type && <Why match={match} home={view.home} outcome={view.outcome} />}
       {over && performances.length > 0 && <Performances match={match} performances={performances} />}
 
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
@@ -200,7 +202,7 @@ function Scorers({ events, className = "" }: { events: MatchEvent[]; className?:
 
 /** The player of the match and the next best. The backend sends them best first. */
 function Performances({ match, performances: [best, ...rest] }: { match: Match; performances: Performance[] }) {
-  const did = (p: Performance) => [p.goals && `${p.goals} ${p.goals === 1 ? "goal" : "goals"}`, p.assists && `${p.assists} ${p.assists === 1 ? "assist" : "assists"}`].filter(Boolean).join(", ") || getPositionLabel(p.player.positionId);
+  const did = (p: Performance) => [p.goals && `${p.goals} ${p.goals === 1 ? "goal" : "goals"}`, p.assists && `${p.assists} ${p.assists === 1 ? "assist" : "assists"}`, p.gameweekPoints != null && `${p.gameweekPoints} real ${p.gameweekPoints === 1 ? "point" : "points"}`].filter(Boolean).join(", ") || getPositionLabel(p.player.positionId);
   const side = (p: Performance) => (p.homeSide ? match.homeSquad : match.awaySquad).user.username;
   const rating = (p: Performance) => Number(p.rating).toFixed(1);
   return (
@@ -227,45 +229,59 @@ function Performances({ match, performances: [best, ...rest] }: { match: Match; 
   );
 }
 
-function Aftermath({ match, club, performances, outcome }: { match: Match; club: Club; performances: Performance[]; outcome: "W" | "D" | "L" }) {
-  const [before] = useState(() => readBefore(match.id));
-  const { home, opponent: { id: opponent } } = fromMySide(match, club.squad.id);
-  const vsAi = club.squads.some((s) => s.ai && s.id === opponent);
-  const points = { W: 3, D: 1, L: 0 }[outcome];
-  const changes = performances.filter((p) => p.homeSide === home && Number(p.priceChange)).map((p) => ({ player: p.player, change: Number(p.priceChange) })).sort((a, b) => b.change - a.change);
+/** Where a league result came from: each attack against the defence it faced, with both game plans now in the open. */
+function Why({ match, home, outcome }: { match: Match; home: boolean; outcome: "W" | "D" | "L" }) {
+  const type = match.type!;
+  const [mine, theirs] = home
+    ? [{ attack: match.homeAttack!, defence: match.homeDefense!, plan: match.homePlan!, goals: match.homeScore }, { attack: match.awayAttack!, defence: match.awayDefense!, plan: match.awayPlan!, goals: match.awayScore }]
+    : [{ attack: match.awayAttack!, defence: match.awayDefense!, plan: match.awayPlan!, goals: match.awayScore }, { attack: match.homeAttack!, defence: match.homeDefense!, plan: match.homePlan!, goals: match.homeScore }];
+  const expected = [worth(type, mine.attack, theirs.defence), worth(type, theirs.attack, mine.defence)];
+  const gap = expected[0] - expected[1];
+  const luck = type === "GAMEWEEK" ? "No luck involved: the same points would give the same score every time."
+    : outcome === "W" && gap < -0.2 ? "They had the stronger side on paper, so luck was with you."
+    : outcome === "L" && gap > 0.2 ? "You had the stronger side on paper, so luck was against you."
+    : Math.abs(gap) <= 0.2 ? "There was almost nothing between the sides on paper."
+    : outcome === "D" ? `${gap > 0 ? "You" : "They"} had the stronger side on paper, but a draw it was.` : "The stronger side on paper won.";
+  const row = (who: string, attack: number, defence: number, value: number, goals: number) => (
+    <tr>
+      <td className="w-full"><span className="block font-semibold">{who}</span><span className="text-sm text-dim">{type === "SEASON" ? "Worth" : "Comes to"} {value.toFixed(type === "SEASON" ? 1 : 2)} {type === "SEASON" ? "goals on average" : "goals, rounded"}</span></td>
+      <td className="num font-display text-2xl font-bold">{attack.toFixed(1)}</td><td className="num font-display text-2xl font-bold">{defence.toFixed(1)}</td><td className="num kind font-display text-3xl font-extrabold">{goals}</td>
+    </tr>
+  );
   return (
-    <div className="grid gap-4">
-      <Panel title={{ W: "You won", D: "You drew", L: "You lost" }[outcome]} action={match.league && <span className="font-display text-2xl font-bold text-turf">{points ? `+${points} ${points === 1 ? "point" : "points"}` : "No points"}</span>}>
-        {match.league && before?.table && club.league ? <TableMove before={before.table} club={club} /> : <p className="text-dim">{match.league ? "This result counts in the league table." : "Friendlies don't affect the league table."}</p>}
-      </Panel>
-      <Panel title="Player prices">
-        {changes.length ? (
-          <ul>{changes.map((c) => <li key={c.player.id} className="flex items-center justify-between gap-4 border-t border-line py-2.5 first:border-t-0"><span className="min-w-0 truncate font-semibold">{c.player.name}</span><span className="flex shrink-0 gap-4">{before && c.player.id in before.prices && <span className="text-dim"><PriceTick id={c.player.id} value={before.prices[c.player.id] + c.change} from={before.prices[c.player.id]} /></span>}<Change value={c.change} /></span></li>)}</ul>
-        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : vsAi ? "Matches against the AI don't move prices." : "This match didn't move any prices."}</p>}
-      </Panel>
-    </div>
+    <section data-kind={type} className="panel kind-card feed-in mt-4 grid gap-x-8 gap-y-4 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]" aria-label="Why it finished this way">
+      <div>
+        <h2 className="!text-3xl">Why {{ W: "you won", D: "it was a draw", L: "you lost" }[outcome]}</h2>
+        <p className="mt-1 font-semibold">{MATCH_TYPES[type].rule}</p>
+        <p className="mt-2 text-dim">{type === "SEASON" ? "Attack is goals and assists, defence is clean sheets less goals let in, both averaged over the players who count and moved by club form." : "Attack and defence are the real points your players in those positions averaged that gameweek."}</p>
+        <p className="mt-2 text-dim">{luck}</p>
+      </div>
+      <div className="min-w-0">
+        <table className="data">
+          <thead><tr><th></th><th className="num">Attack</th><th className="num">v Defence</th><th className="num">Goals</th></tr></thead>
+          <tbody>{row("Your attack", mine.attack, theirs.defence, expected[0], mine.goals)}{row("Their attack", theirs.attack, mine.defence, expected[1], theirs.goals)}</tbody>
+        </table>
+        <p className="mt-2 text-sm text-dim">Game plans are included: you played <strong className="text-ink">{PLANS[mine.plan].name}</strong>, they played <strong className="text-ink">{PLANS[theirs.plan].name}</strong>.</p>
+      </div>
+    </section>
   );
 }
 
-const ROW = 44;
-/** The table as it was before the match, which then slides into its new order. */
-function TableMove({ before, club }: { before: number[]; club: Club }) {
-  const [moved, setMoved] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setMoved(true), 700); return () => clearTimeout(t); }, []);
-  const rows = club.league!.table;
+function Aftermath({ match, club, performances, outcome }: { match: Match; club: Club; performances: Performance[]; outcome: "W" | "D" | "L" }) {
+  const { home } = fromMySide(match, club.squad.id);
+  const points = { W: 3, D: 1, L: 0 }[outcome];
+  const place = (club.league?.table.findIndex((r) => r.squadId === club.squad.id) ?? -1) + 1;
+  const changes = performances.filter((p) => p.homeSide === home && Number(p.priceChange)).map((p) => ({ player: p.player, change: Number(p.priceChange) })).sort((a, b) => b.change - a.change);
   return (
-    <ol className="relative" style={{ height: rows.length * ROW }}>
-      {rows.map((r, i) => {
-        const was = before.indexOf(r.squadId);
-        const mine = r.squadId === club.squad.id;
-        return (
-          <li key={r.squadId} className={`absolute inset-x-0 flex items-center gap-3 rounded-md px-3 ${mine ? "z-10 bg-raised font-bold" : ""}`}
-            style={{ height: ROW, transform: `translateY(${(moved || was < 0 ? i : was) * ROW}px)`, transition: "transform 900ms cubic-bezier(0.6, 0, 0.1, 1)" }}>
-            <span className={`w-6 text-right font-display text-xl font-bold ${mine ? "text-turf" : "text-dim"}`}>{(moved || was < 0 ? i : was) + 1}</span>
-            <Crest name={r.username} size={28} /><span className="min-w-0 flex-1 truncate">{r.username}</span><span className="font-display text-xl font-bold">{r.points}</span>
-          </li>
-        );
-      })}
-    </ol>
+    <div className="grid gap-4">
+      <Panel title={{ W: "You won", D: "You drew", L: "You lost" }[outcome]} action={match.type && <span className="font-display text-2xl font-bold text-turf">{points ? `+${points} ${points === 1 ? "point" : "points"}` : "No points"}</span>}>
+        <p className="text-dim">{match.type ? <>{place > 0 && club.league?.joined && `You're ${ordinal(place)} in the league now. `}<Link href="/league" className="link">See the table</Link></> : match.league ? "This match was part of the old league, before the sides were formed." : "Friendlies don't affect the league table."}</p>
+      </Panel>
+      <Panel title="Player prices">
+        {changes.length ? (
+          <ul>{changes.map((c) => <li key={c.player.id} className="flex items-center justify-between gap-4 border-t border-line py-2.5 first:border-t-0"><span className="min-w-0 truncate font-semibold">{c.player.name}</span><Change value={c.change} /></li>)}</ul>
+        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : match.league ? "This match didn't move any prices." : "Friendlies don't move prices."}</p>}
+      </Panel>
+    </div>
   );
 }

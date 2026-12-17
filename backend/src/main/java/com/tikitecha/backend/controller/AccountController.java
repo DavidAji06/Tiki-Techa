@@ -12,7 +12,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.tikitecha.backend.model.Colours;
 import com.tikitecha.backend.model.User;
+import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.repository.UserRepository;
+import com.tikitecha.backend.service.SeasonService;
 
 /** The logged-in user's own account. Unlike /api/squads/me it exists before they have a squad. */
 @RestController
@@ -20,13 +22,17 @@ import com.tikitecha.backend.repository.UserRepository;
 public class AccountController {
 
     private final UserRepository userRepository;
+    private final SquadRepository squadRepository;
+    private final SeasonService seasonService;
 
     /** colours is null until the user has picked some. */
     public record Account(String username, Colours colours) {}
     public record ChooseColoursRequest(Colours colours) {}
 
-    public AccountController(UserRepository userRepository) {
+    public AccountController(UserRepository userRepository, SquadRepository squadRepository, SeasonService seasonService) {
         this.userRepository = userRepository;
+        this.squadRepository = squadRepository;
+        this.seasonService = seasonService;
     }
 
     @GetMapping
@@ -41,8 +47,16 @@ public class AccountController {
             return ResponseEntity.status(400).body("Pick your colours: Tempo, Riot or Bastion");
         }
         User user = currentUser(authentication);
-        user.setColours(request.colours());
-        userRepository.save(user);
+        if (request.colours() != user.getColours()) {
+            try {
+                squadRepository.findSquadByUserId(user.getId()).ifPresent(seasonService::leaveBeforeSeasonStarts);
+            } catch (IllegalStateException e) {
+                return ResponseEntity.status(409).body(e.getMessage());
+            }
+            user.setColours(request.colours());
+            userRepository.save(user);
+            seasonService.placeNewManagers();
+        }
         return ResponseEntity.ok(new Account(user.getUsername(), user.getColours()));
     }
 

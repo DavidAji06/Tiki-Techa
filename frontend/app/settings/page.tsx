@@ -20,7 +20,7 @@ export default function SettingsPage() {
           <h1 className="mb-6">Settings</h1>
           <div className="grid max-w-2xl gap-4">
             <Panel title="Your colours">
-              <p className="mb-4 text-dim">You can change sides for now. Once the first season starts, you&apos;ll be able to switch only between seasons.</p>
+              <p className="mb-4 text-dim">You can change sides until a season starts, and again when it&apos;s over. You move to the other side&apos;s league.</p>
               <ChooseColours />
             </Panel>
             <Panel title="Appearance">

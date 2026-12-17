@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -61,10 +60,7 @@ public class MatchController {
         this.priceChangeRepository = priceChangeRepository;
     }
 
-    /**
-     * Plays the authenticated user's squad against another user's (league match or friendly) or an AI
-     * manager's (always a friendly).
-     */
+    /** Plays a friendly between the authenticated user's squad and any other. League matches play themselves. */
     @PostMapping
     public ResponseEntity<?> simulateMatch(@RequestBody SimulateMatchRequest request) {
         try {
@@ -75,13 +71,9 @@ public class MatchController {
             if (request.getOpponentSquadId().equals(mySquad.getId())) {
                 throw new IllegalArgumentException("A squad can't play against itself");
             }
-            return ResponseEntity.ok(matchService.simulateMatch(mySquad.getId(), request.getOpponentSquadId(),
-                    request.isLeague(), request.isHome()));
+            return ResponseEntity.ok(matchService.simulateMatch(mySquad.getId(), request.getOpponentSquadId(), request.isHome()));
         } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.status(400).body(e.getMessage());
-        } catch (DataIntegrityViolationException e) {
-            // both managers started the same league match at once: the other one's result stands
-            return ResponseEntity.status(409).body("This league match has already been played");
         }
     }
 
@@ -108,9 +100,12 @@ public class MatchController {
         return ResponseEntity.ok(events);
     }
 
-    /** One starter's match. priceChange is what the match did to his price, 0 if nothing. */
+    /**
+     * One starter's match. priceChange is what the match did to his price, 0 if nothing. gameweekPoints is set for
+     * Gameweek Matches and clubForm for Season Matches.
+     */
     public record Performance(Player player, boolean homeSide, boolean captain, BigDecimal rating, int goals, int assists,
-                              BigDecimal priceChange) {}
+                              BigDecimal priceChange, Integer gameweekPoints, Double clubForm) {}
 
     /** Every starter's rating, best first. Same access as the timeline; empty for matches from before ratings. */
     @GetMapping("/{id}/performances")
@@ -122,7 +117,7 @@ public class MatchController {
                 .collect(Collectors.toMap(pc -> pc.getPlayer().getId(), PriceChange::getDelta, BigDecimal::add));
         return ResponseEntity.ok(matchPerformanceRepository.findByMatchIdOrderByRatingDescGoalsDescAssistsDescIdAsc(id).stream()
                 .map(p -> new Performance(p.getPlayer(), p.isHomeSide(), p.isCaptain(), p.getRating(), p.getGoals(), p.getAssists(),
-                        priceChanges.getOrDefault(p.getPlayer().getId(), BigDecimal.ZERO)))
+                        priceChanges.getOrDefault(p.getPlayer().getId(), BigDecimal.ZERO), p.getGameweekPoints(), p.getClubForm()))
                 .toList());
     }
 
@@ -139,7 +134,9 @@ public class MatchController {
             return ResponseEntity.status(400).body(e.getMessage());
         }
         // the league table's own tally, so a win means the same thing in both places
-        LeagueTable.Row row = LeagueTable.build(List.of(mySquad), matchRepository.findBetween(mySquad.getId(), squadId),
+        LeagueTable.Row row = LeagueTable.build(List.of(new LeagueTable.Entry(mySquad.getId(), mySquad.getId(), "", false)),
+                matchRepository.findBetween(mySquad.getId(), squadId).stream().map(m -> new LeagueTable.Result(m.getHomeSquad().getId(),
+                        m.getAwaySquad().getId(), m.getHomeScore(), m.getAwayScore(), m.getPlayedAt())).toList(),
                 LocalDateTime.now()).get(0);
         return ResponseEntity.ok(new HeadToHead(row.won(), row.drawn(), row.lost(), row.goalsFor(), row.goalsAgainst(), row.form()));
     }

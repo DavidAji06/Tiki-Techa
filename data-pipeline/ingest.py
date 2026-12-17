@@ -157,15 +157,17 @@ def upsert_fixtures(cursor, fixtures):
 
         cursor.execute(
             """
-            INSERT INTO fixtures (id, home_team_id, away_team_id, kickoff_time, gameweek)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO fixtures (id, home_team_id, away_team_id, kickoff_time, gameweek, finished)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (id) DO UPDATE SET
                 home_team_id = EXCLUDED.home_team_id,
                 away_team_id = EXCLUDED.away_team_id,
                 kickoff_time = EXCLUDED.kickoff_time,
-                gameweek = EXCLUDED.gameweek
+                gameweek = EXCLUDED.gameweek,
+                finished = EXCLUDED.finished
             """,
-            (fixture_id, home_team_id, away_team_id, kickoff_time, gameweek)
+            # "finished" comes after the bonus points, so the points are final by then
+            (fixture_id, home_team_id, away_team_id, kickoff_time, gameweek, bool(fixture.get("finished")))
         )
 
 def gameweeks_started(fixtures, at):
@@ -175,6 +177,12 @@ def gameweeks_started(fixtures, at):
         if fixture.get("event") is not None and fixture.get("kickoff_time")
         and datetime.fromisoformat(fixture["kickoff_time"]) < at
     })
+
+def gameweeks_still_needed(cursor, started):
+    """Older gameweeks with league matches waiting for their points, e.g. after this script hasn't run for weeks."""
+    cursor.execute("SELECT DISTINCT gameweek FROM league_fixtures WHERE type = 'GAMEWEEK' AND match_id IS NULL")
+    waiting = {gameweek for (gameweek,) in cursor.fetchall()}
+    return sorted(waiting & set(started[:-FORM_GAMEWEEKS]))
 
 def fetch_recent_gameweeks(gameweeks):
     """Rows for player_gameweeks: every player's stats in each of the given gameweeks."""
@@ -248,7 +256,8 @@ def main():
             print(f"Upserting {len(fixtures)} fixtures...")
             upsert_fixtures(cursor, fixtures)
 
-            replace_recent_gameweeks(cursor, recent_rows)
+            older = gameweeks_still_needed(cursor, started)
+            replace_recent_gameweeks(cursor, recent_rows + fetch_recent_gameweeks(older))
 
             save_refresh(cursor, fetched_at, len(started))
             print(f"Player stats cover {len(started)} gameweeks")

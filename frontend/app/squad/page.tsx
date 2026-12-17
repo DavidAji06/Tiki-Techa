@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import ClubGate from "@/components/ClubGate";
+import { TypeTag } from "@/components/MatchType";
 import { Pitch, PlayerToken } from "@/components/Pitch";
 import PlayerDetails from "@/components/PlayerDetails";
 import PriceTick from "@/components/PriceTick";
@@ -13,9 +14,13 @@ import { EmptyState, Figures, Page, PageHeader, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
 import { apiUrl, errorText, formatPrice } from "@/lib/api";
-import { isInForm } from "@/lib/form";
+import { averagePoints, isInForm } from "@/lib/form";
+import { MATCH_TYPES, deadlineText } from "@/lib/matchTypes";
 import { SQUAD_SIZE, bestXI, formation, startingXIProblem, withinXILimits } from "@/lib/positions";
+import { Strength, isAttacker, recentStrength, seasonNumber, seasonStrength } from "@/lib/ratings";
 import { useSeen } from "@/lib/seen";
+import { MatchType } from "@/types/match";
+import { Player } from "@/types/player";
 
 export default function SquadPage() {
   return <ClubGate title="Squad">{(club) => <SquadBoard club={club} />}</ClubGate>;
@@ -30,6 +35,7 @@ function SquadBoard({ club }: { club: Club }) {
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [selling, setSelling] = useState(false);
+  const [judged, setJudged] = useState<MatchType | null>(null); // which match's numbers the shirts show; null = prices
 
   const all = club.players.map((p) => p.player);
   const xi = edited ?? club.players.filter((p) => p.starting).map((p) => p.player.id);
@@ -88,8 +94,16 @@ function SquadBoard({ club }: { club: Club }) {
 
   const entry = club.players.find((p) => p.player.id === selected);
   const value = all.reduce((n, p) => n + Number(p.nowCost), 0);
+  const clubForm = club.league?.clubForm ?? {};
+  const strengths: Record<MatchType, Strength> = { SEASON: seasonStrength(starters, captain, clubForm), GAMEWEEK: recentStrength(starters, captain, club.gameweeks) };
+  const numberFor = (type: MatchType, p: Player) => {
+    if (type === "GAMEWEEK") return `${averagePoints(club.gameweeks.get(p.id) ?? []).toFixed(1)} pts`;
+    const form = Math.round((clubForm[p.id] ?? 0) * 100);
+    return `${seasonNumber(p)}${isAttacker(p) ? " G+A" : " CS"}${form ? ` ${form > 0 ? "+" : "−"}${Math.abs(form)}%` : ""}`;
+  };
+  const deadline = club.league?.fixtures.find((f) => !f.locked)?.deadline;
   const token = (p: (typeof all)[number]) => (
-    <PlayerToken player={p} momentum={momentum} size={44} note={<PriceTick id={p.id} value={p.nowCost} from={lastPrices?.[p.id]} />} selected={selected === p.id}
+    <PlayerToken player={p} momentum={momentum} size={44} note={judged ? <span data-kind={judged} className="kind font-semibold">{numberFor(judged, p)}</span> : <PriceTick id={p.id} value={p.nowCost} from={lastPrices?.[p.id]} />} selected={selected === p.id}
       card={{ captain: p.id === captain, inForm: isInForm(club.gameweeks.get(p.id)) }}
       dimmed={selected !== null && selected !== p.id && !swapped(selected, p.id)} onPick={() => pick(p.id)} />
   );
@@ -99,7 +113,7 @@ function SquadBoard({ club }: { club: Club }) {
   return (
     <Page>
       <PageHeader title="Squad" aside={<Figures items={[{ label: "Players", value: `${all.length} of ${SQUAD_SIZE}` }, { label: "Squad value", value: formatPrice(value) }, { label: "To spend", value: formatPrice(club.squad.budgetRemaining) }]} />}>
-        Pick a player, then pick who to swap him with. With a mouse you can also drag one onto the other.
+        Pick a player, then pick who to swap him with. With a mouse you can also drag one onto the other.{deadline && ` Your XI and captain lock on ${deadlineText(deadline)}.`}
       </PageHeader>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0">
@@ -112,8 +126,19 @@ function SquadBoard({ club }: { club: Club }) {
               <button className="btn btn-small" disabled={!changed || problem !== null || busy} onClick={() => send("/api/squads/lineup", "PATCH", { startingPlayerIds: xi, captainId: captain }, "Lineup saved")}>Save lineup</button>
             </div>
           </div>
+          <div className="mb-4 grid gap-2 sm:grid-cols-2" role="group" aria-label="How strong this XI is in each league match">
+            {(["SEASON", "GAMEWEEK"] as const).map((type) => (
+              <button key={type} data-kind={type} aria-pressed={judged === type} onClick={() => setJudged(judged === type ? null : type)} className="kind-toggle min-w-0 bg-surface px-4 py-3">
+                <span className="flex flex-wrap items-baseline justify-between gap-x-4"><TypeTag type={type} /><span className="text-sm text-dim">{judged === type ? "Show prices" : "Show on shirts"}</span></span>
+                <span className="mt-2 flex gap-6 font-display text-3xl font-bold leading-none">
+                  {([["Attack", strengths[type].attack], ["Defence", strengths[type].defence]] as const).map(([label, value]) => <span key={label}>{value.toFixed(1)} <span className="font-sans text-sm font-normal text-dim">{label}</span></span>)}
+                </span>
+                <span className="mt-2 block text-sm text-dim">{MATCH_TYPES[type].rule}{type === "GAMEWEEK" && ". These are real points a week lately, as a guide"}</span>
+              </button>
+            ))}
+          </div>
           <Pitch players={starters} className="h-[42rem]" token={token} />
-          <p className="mt-2 text-sm text-dim">Borders show positions. <strong className="text-ink">C</strong> is your captain. <Icon name="flame" size={13} className="inline text-turf" /> means in form: five or more points a week lately.</p>
+          <p className="mt-2 text-sm text-dim">Borders show positions. <strong className="text-ink">C</strong> is your captain. <Icon name="flame" size={13} className="inline text-turf" /> means in form: five or more points a week lately.{judged === "SEASON" && " G+A is goals and assists, CS is clean sheets, and a percentage is club form."}</p>
         </div>
 
         {entry && !message && (

@@ -5,19 +5,33 @@ export interface MatchSquad {
   user: { id: number; username: string };
 }
 
+/** The two league matches played each gameweek; see lib/matchTypes.ts for what they mean. */
+export type MatchType = "SEASON" | "GAMEWEEK";
+export type Plan = "ATTACK" | "BALANCED" | "DEFEND";
+
 export interface Match {
   id: number;
   homeScore: number;
   awayScore: number;
   playedAt: string;
-  /** whether this match moved player prices (only the first match a squad starts each day does) */
+  /** whether this match moved player prices; only league matches do */
   pricesUpdated: boolean;
   homeSquad: MatchSquad;
   awaySquad: MatchSquad;
   /** false for a friendly */
   league: boolean;
-  /** squad whose manager started the match; null for old matches */
+  /** squad whose manager started the friendly; null for league matches, which nobody starts, and for old matches */
   initiatedBySquadId: number | null;
+  /** null for friendlies and for matches from the old league */
+  type: MatchType | null;
+  gameweek: number | null;
+  // what the score came from, game plans included; null without a type
+  homeAttack: number | null;
+  homeDefense: number | null;
+  awayAttack: number | null;
+  awayDefense: number | null;
+  homePlan: Plan | null;
+  awayPlan: Plan | null;
 }
 
 export interface MatchEvent {
@@ -41,6 +55,10 @@ export interface Performance {
   assists: number;
   /** what this match did to his price */
   priceChange: number;
+  /** the real points that counted, in a Gameweek Match */
+  gameweekPoints?: number | null;
+  /** what his club form added, in a Season Match */
+  clubForm?: number | null;
 }
 
 /** GET /api/matches/head-to-head/{squadId}, from my side */

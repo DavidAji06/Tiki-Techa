@@ -30,6 +30,16 @@ public class SquadPlayer {
 
     public SquadPlayer() {}
 
+    /** A starter from a lineup that was saved elsewhere. Only for the match engine: never stored. */
+    public static SquadPlayer starter(Squad squad, Player player, boolean captain) {
+        SquadPlayer entry = new SquadPlayer();
+        entry.squad = squad;
+        entry.player = player;
+        entry.isStarting = true;
+        entry.isCaptain = captain;
+        return entry;
+    }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Squad getSquad() { return squad; }

@@ -1,5 +1,7 @@
 package com.tikitecha.backend.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -21,6 +23,10 @@ public class Squad {
     @Enumerated(EnumType.STRING)
     @Column(name = "ai_difficulty")
     private AiDifficulty aiDifficulty;
+
+    /** Set only for the AI managers who fill the colour leagues: their quality as a share of the best squad £100m buys. */
+    @Column(name = "league_strength")
+    private Double leagueStrength;
 
     @Column(nullable = false)
     final LocalDateTime createdAt = LocalDateTime.now();
@@ -55,6 +61,15 @@ public class Squad {
 
     public void setAiDifficulty(AiDifficulty aiDifficulty) {
         this.aiDifficulty = aiDifficulty;
+    }
+
+    @JsonIgnore
+    public Double getLeagueStrength() {
+        return leagueStrength;
+    }
+
+    public void setLeagueStrength(Double leagueStrength) {
+        this.leagueStrength = leagueStrength;
     }
 
     public boolean isAi() {

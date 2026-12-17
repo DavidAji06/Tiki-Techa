@@ -31,6 +31,7 @@ import com.tikitecha.backend.repository.UserRepository;
 import com.tikitecha.backend.service.AiManagerService;
 import com.tikitecha.backend.service.LineupRules;
 import com.tikitecha.backend.service.MatchService;
+import com.tikitecha.backend.service.SeasonService;
 import com.tikitecha.backend.service.TransferService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -45,21 +46,23 @@ public class SquadController {
     private final TransferService transferService;
 
     private final AiManagerService aiManagerService;
+    private final SeasonService seasonService;
 
-    /** One row of the opponent list. The ratings are those of the saved XI, 0 if it isn't ready to play. */
-    public record SquadSummary(Long id, String username, Colours colours, boolean ai, AiDifficulty difficulty, int playerCount,
+    /** One row of the opponent list. inLeagues marks the AI managers who fill the leagues rather than offer friendlies. The ratings are those of the saved XI, 0 if it isn't ready to play. */
+    public record SquadSummary(Long id, String username, Colours colours, boolean ai, boolean inLeagues, AiDifficulty difficulty, int playerCount,
                                boolean readyToPlay, double attackRating, double defenseRating) {}
 
     /** Another manager's squad as anyone may see it: no budget and no purchase prices. */
     public record SquadDetail(SquadSummary summary, List<SquadMember> players) {}
     public record SquadMember(Player player, boolean starting, boolean captain) {}
 
-    public SquadController(SquadRepository squadRepository, UserRepository userRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService, AiManagerService aiManagerService) {
+    public SquadController(SquadRepository squadRepository, UserRepository userRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService, AiManagerService aiManagerService, SeasonService seasonService) {
         this.squadRepository = squadRepository;
         this.userRepository = userRepository;
         this.squadPlayerRepository = squadPlayerRepository;
         this.transferService = transferService;
         this.aiManagerService = aiManagerService;
+        this.seasonService = seasonService;
     }
 
     @PostMapping
@@ -114,7 +117,7 @@ public class SquadController {
     private static SquadSummary summarise(Squad squad, List<SquadPlayer> players) {
         List<SquadPlayer> starters = players.stream().filter(SquadPlayer::isStarting).toList();
         boolean ready = LineupRules.isValidStartingXI(starters);
-        return new SquadSummary(squad.getId(), squad.getUser().getUsername(), squad.getUser().getColours(), squad.isAi(), squad.getAiDifficulty(),
+        return new SquadSummary(squad.getId(), squad.getUser().getUsername(), squad.getUser().getColours(), squad.isAi(), squad.getLeagueStrength() != null, squad.getAiDifficulty(),
                 players.size(), ready,
                 ready ? MatchService.calculateAttackRating(starters) : 0,
                 ready ? MatchService.calculateDefenseRating(starters) : 0);
@@ -154,6 +157,7 @@ public class SquadController {
 
         try {
             transferService.setLineup(user.getId(), request.getStartingPlayerIds(), request.getCaptainId());
+            seasonService.placeNewManagers(); // a first full XI earns a place in the league
             return ResponseEntity.ok("Lineup updated successfully");
         } catch (IllegalStateException | IllegalArgumentException e) {
             return ResponseEntity.status(400).body(e.getMessage());

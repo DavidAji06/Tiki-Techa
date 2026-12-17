@@ -47,7 +47,7 @@ public class PlayerController {
     /** The given players' last few real gameweeks, oldest first. */
     @GetMapping("/gameweeks")
     public List<PlayerGameweek> getGameweeks(@RequestParam List<Integer> ids) {
-        return playerGameweekRepository.findByPlayerIdInOrderByPlayerIdAscGameweekAsc(ids);
+        return playerGameweekRepository.findRecent(ids);
     }
 
     /** Every player's last few real gameweeks added up, for spotting who is in form. */

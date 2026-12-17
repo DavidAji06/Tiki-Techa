@@ -9,7 +9,6 @@ import { EmptyState, Page, PageHeader, Panel } from "@/components/ui";
 import { usePlay } from "@/components/usePlay";
 import { Club } from "@/context/ClubContext";
 import { AI_LEVELS } from "@/lib/ai";
-import { dailyMarketAvailable } from "@/lib/match";
 import { startingXIProblem } from "@/lib/positions";
 
 export default function PlayPage() {
@@ -22,13 +21,11 @@ function Play({ club }: { club: Club }) {
   const problem = startingXIProblem(club.players.filter((p) => p.starting).map((p) => p.player.positionId));
   const ai = useChosenAi(club.squads);
   const managers = club.squads.filter((s) => s.id !== me && !s.ai);
-  const left = club.league?.fixtures.filter((f) => !f.match).length ?? 0;
-  const marketOpen = dailyMarketAvailable(club.matches, me, club.squads);
 
   return (
     <Page>
-      <PageHeader title="Play" aside={left > 0 && <Link href="/fixtures" className="btn">{left} league {left === 1 ? "match" : "matches"} to play</Link>}>
-        Only matches against other managers count. League matches earn points, and {marketOpen ? "your first match today against a manager moves your starters' prices." : "today's price change is done, so prices won't move again until tomorrow."}
+      <PageHeader title="Play" aside={club.league?.joined && <Link href="/fixtures" className="btn">League fixtures</Link>}>
+        Friendlies for whenever you like. They don&apos;t earn points or move prices. League matches kick off by themselves.
       </PageHeader>
       {problem && <p className="mb-4 text-level">You need a full starting XI before you can play. <Link href="/squad" className="link">Pick your XI</Link></p>}
       {error && <p role="alert" className="mb-4 text-down">{error}</p>}
@@ -37,7 +34,7 @@ function Play({ club }: { club: Club }) {
         <div className="grid gap-4">
           <section className="panel p-5 sm:p-7">
             <h2 className="!text-4xl">Play the AI</h2>
-            <p className="mb-5 mt-2 text-dim">Pick how hard you want it. These matches are practice: no points, and no price changes.</p>
+            <p className="mb-5 mt-2 text-dim">Pick how hard you want it.</p>
             <AiPicker squads={club.squads} />
             {ai ? (
               <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-4">

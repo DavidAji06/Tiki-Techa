@@ -28,7 +28,8 @@ import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.repository.UserRepository;
 
 /**
- * Keeps one AI manager per difficulty level, each with a real squad. They are created the first time
+ * Keeps one AI manager per difficulty level for friendlies, each with a real squad (the ones in the leagues are
+ * LeagueAiService's). They are created the first time
  * they're needed and rebuilt once a day, so their strength follows the real season.
  */
 @Service
@@ -102,6 +103,13 @@ public class AiManagerService {
         Squad squad = squadRepository.findSquadByUserId(user.getId()).orElseGet(Squad::new);
         squad.setUser(user);
         squad.setAiDifficulty(level);
+        save(squad, selection);
+        log.info("{} AI squad: attack {}, defense {}, cost {}", level,
+                String.format("%.1f", selection.attack()), String.format("%.1f", selection.defense()), selection.cost());
+    }
+
+    /** Gives an AI manager's squad exactly the selected players. Call inside a transaction. */
+    void save(Squad squad, AiSquadBuilder.Selection selection) {
         squad.setBudgetRemaining(STARTING_BUDGET.subtract(selection.cost()));
         squadRepository.save(squad);
 
@@ -121,7 +129,5 @@ public class AiManagerService {
             squadPlayerRepository.save(entry);
         }
         squadPlayerRepository.deleteAll(current.values()); // whoever is left is no longer wanted
-        log.info("{} AI squad: attack {}, defense {}, cost {}", level,
-                String.format("%.1f", selection.attack()), String.format("%.1f", selection.defense()), selection.cost());
     }
 }

@@ -77,10 +77,6 @@ public class MatchService {
     // can't pump (or crash) a price without limit
     private static final BigDecimal DAILY_PRICE_CAP = new BigDecimal("0.3");
     private static final BigDecimal MIN_PRICE = new BigDecimal("3.5");
-    // how many matches a squad can start per calendar day that move market prices; matches past this
-    // are still played, just without price changes. Stops managers replaying matches to farm price rises
-    static final int MAX_PRICE_MOVING_MATCHES_PER_DAY = 1;
-
 
     // clean sheets count for most of a defense rating; just a guess value, but may change
     static final double GOALS_CONCEDED_WEIGHT = 0.1;
@@ -115,35 +111,22 @@ public class MatchService {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    // Not @Transactional: runSimulation calls the valuation service over HTTP first, with no
-    // transaction (and so no database connection or row lock) held, then does all of its writes
-    // in one short transaction.
-    /**
-     * Plays the user's squad against another. Only matches against other users count for anything:
-     * AI opponents can't be played in the league, and never move prices.
-     */
-    public Match simulateMatch(Long userSquadId, Long opponentSquadId, boolean league, boolean userAtHome) {
+    /** Plays a friendly: no points and no price changes, however strong the opponent. */
+    public Match simulateMatch(Long userSquadId, Long opponentSquadId, boolean userAtHome) {
         Squad opponent = squadRepository.findById(opponentSquadId)
                 .orElseThrow(() -> new IllegalArgumentException("The opponent's squad was not found"));
 
         if (opponent.isAi()) {
-            if (league) {
-                throw new IllegalArgumentException("League matches are only played against other managers");
-            }
             Tactic tactic = scoutOpponent(loadValidStarters(userSquadId, YOUR_SQUAD), opponent.getAiDifficulty());
             // the AI hosts: only the home side's tactic is applied
             return runSimulation(new MatchSetup(opponentSquadId, THEIR_SQUAD, userSquadId, YOUR_SQUAD,
-                    userSquadId, tactic, null, false));
+                    userSquadId, tactic));
         }
 
         Long homeId = userAtHome ? userSquadId : opponentSquadId;
         Long awayId = userAtHome ? opponentSquadId : userSquadId;
-        String leagueKey = league ? Match.leagueKey(homeId, awayId) : null;
-        if (league && matchRepository.existsByLeagueKey(leagueKey)) {
-            throw new IllegalStateException("This league match has already been played");
-        }
         return runSimulation(new MatchSetup(homeId, userAtHome ? YOUR_SQUAD : THEIR_SQUAD,
-                awayId, userAtHome ? THEIR_SQUAD : YOUR_SQUAD, userSquadId, Tactic.NONE, leagueKey, true));
+                awayId, userAtHome ? THEIR_SQUAD : YOUR_SQUAD, userSquadId, Tactic.NONE));
     }
 
     private static final String YOUR_SQUAD = "Your squad";
@@ -153,14 +136,9 @@ public class MatchService {
         static final Tactic NONE = new Tactic(1.0, 1.0);
     }
 
-    /**
-     * @param initiatorSquadId the squad whose manager started the match, charged against
-     *                         MAX_PRICE_MOVING_MATCHES_PER_DAY
-     * @param leagueKey see Match.leagueKey; null for a friendly
-     * @param canMovePrices whether this kind of match may move prices at all
-     */
+    /** @param initiatorSquadId the squad whose manager started the match */
     private record MatchSetup(Long homeSquadId, String homeLabel, Long awaySquadId, String awayLabel,
-                              Long initiatorSquadId, Tactic homeTactic, String leagueKey, boolean canMovePrices) {}
+                              Long initiatorSquadId, Tactic homeTactic) {}
 
     /** The AI scouts the user's weaker side and adjusts its own tactic accordingly. */
     private Tactic scoutOpponent(List<SquadPlayer> userStarters, AiDifficulty level) {
@@ -188,10 +166,6 @@ public class MatchService {
         return starters;
     }
 
-    /**
-     * Plays a match. Reads and the valuation-service call happen outside any transaction; the match,
-     * its events and any price changes are then written in one transaction.
-     */
     private Match runSimulation(MatchSetup setup) {
         Long initiatorSquadId = setup.initiatorSquadId();
         Squad homeSquad = squadRepository.findById(setup.homeSquadId())
@@ -204,32 +178,21 @@ public class MatchService {
 
         SimulatedScore score = computeScore(homeStarters, awayStarters, setup.homeTactic());
 
-        // the HTTP call runs before the transaction opens, so a slow or hung valuation service never
-        // holds a database connection or row locks; skipped entirely if this match can't move prices
-        Map<Integer, Double> predictions = setup.canMovePrices() && !priceAllowanceUsed(initiatorSquadId)
-                ? fetchPredictions(homeStarters, awayStarters)
-                : null;
-
         return transactionTemplate.execute(status -> {
-            // lock the initiating squad so two concurrent matches it starts can't both see an unused
-            // allowance; this also serialises with its transfers and lineup changes, which take the same lock
+            // the same lock the squad's transfers and lineup changes take, so they can't happen halfway through
             Squad initiator = squadRepository.findByIdForUpdate(initiatorSquadId)
                     .orElseThrow(() -> new IllegalArgumentException("Squad " + initiatorSquadId + " was not found"));
             ensureStartersUnchanged(setup.homeSquadId(), setup.homeLabel(), homeStarters);
             ensureStartersUnchanged(setup.awaySquadId(), setup.awayLabel(), awayStarters);
-
-            boolean movePrices = predictions != null && !priceAllowanceUsed(initiatorSquadId);
 
             Match match = new Match();
             // the initiator is one of the two sides: use the instance just loaded in this transaction
             match.setHomeSquad(setup.homeSquadId().equals(initiatorSquadId) ? initiator : homeSquad);
             match.setAwaySquad(setup.awaySquadId().equals(initiatorSquadId) ? initiator : awaySquad);
             match.setInitiatedBy(initiator);
-            match.setLeagueKey(setup.leagueKey());
             match.setHomeScore(score.homeGoals());
             match.setAwayScore(score.awayGoals());
             match.setPlayedAt(LocalDateTime.now());
-            match.setPricesUpdated(movePrices);
             matchRepository.save(match);
 
             List<MatchEvent> events = generateMatchEvents(match, score.homeGoals(), score.awayGoals(),
@@ -237,21 +200,8 @@ public class MatchService {
             savePerformances(match, true, homeStarters, events);
             savePerformances(match, false, awayStarters, events);
 
-            if (movePrices) {
-                updatePlayerValuations(match, predictions, events.stream()
-                        .filter(e -> e.getEventType() == MatchEventType.GOAL).map(e -> e.getPlayer().getId()).toList());
-            }
             return match;
         });
-    }
-
-    /**
-     * Whether the squad has already started its quota of price-moving matches today. Without this,
-     * a manager could replay matches all day and push every one of their starters to the daily cap.
-     */
-    private boolean priceAllowanceUsed(Long squadId) {
-        LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-        return matchRepository.countPriceMovingMatchesSince(squadId, startOfDay) >= MAX_PRICE_MOVING_MATCHES_PER_DAY;
     }
 
     /**
@@ -320,20 +270,31 @@ public class MatchService {
     }
 
     public static double calculateAttackRating(List<SquadPlayer> startingXI) {
-    return startingXI.stream()
-            .filter(sp -> sp.getPlayer().getPositionId() == 3 || sp.getPlayer().getPositionId() == 4)
-            .mapToDouble(sp -> (sp.getPlayer().getGoalsScored() + sp.getPlayer().getAssists()) * captainWeight(sp))
-            .average()
-            .orElse(0.0);
+        return attackRating(startingXI, sp -> 1);
     }
 
     public static double calculateDefenseRating(List<SquadPlayer> startingXI) {
+        return defenseRating(startingXI, sp -> 1);
+    }
+
+    /** @param form what to multiply each player's goals and assists by */
+    static double attackRating(List<SquadPlayer> startingXI, ToDoubleFunction<SquadPlayer> form) {
+        return startingXI.stream()
+                .filter(MatchService::isAttacker)
+                .mapToDouble(sp -> (sp.getPlayer().getGoalsScored() + sp.getPlayer().getAssists())
+                        * captainWeight(sp) * form.applyAsDouble(sp))
+                .average()
+                .orElse(0.0);
+    }
+
+    /** @param form what to multiply each player's clean sheets by */
+    static double defenseRating(List<SquadPlayer> startingXI, ToDoubleFunction<SquadPlayer> form) {
         List<SquadPlayer> defenders = startingXI.stream()
                 .filter(sp -> sp.getPlayer().getPositionId() == 1 || sp.getPlayer().getPositionId() == 2)
                 .toList();
 
         double avgCleanSheets = defenders.stream()
-                .mapToDouble(sp -> sp.getPlayer().getCleanSheets() * captainWeight(sp))
+                .mapToDouble(sp -> sp.getPlayer().getCleanSheets() * captainWeight(sp) * form.applyAsDouble(sp))
                 .average()
                 .orElse(0.0);
 
@@ -358,7 +319,7 @@ public class MatchService {
         return Math.clamp(BASE_RATE * ratio, MIN_EXPECTED_GOALS, MAX_EXPECTED_GOALS);
     }
 
-        private int samplePoissonGoals(double lambda) {
+    static int samplePoissonGoals(double lambda) {
         double threshold = Math.exp(-lambda);
         int goals = 0;
         double product = 1.0;
@@ -372,18 +333,20 @@ public class MatchService {
     }
 
     /** Saves and returns the match's goals and cards. */
-    private List<MatchEvent> generateMatchEvents(Match match, int homeGoals, int awayGoals,
+    List<MatchEvent> generateMatchEvents(Match match, int homeGoals, int awayGoals,
                                                  List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
         List<MatchEvent> events = new ArrayList<>();
-        generateGoalEvents(match, true, homeGoals, homeStarters, events);
-        generateGoalEvents(match, false, awayGoals, awayStarters, events);
+        ToDoubleFunction<SquadPlayer> scorerWeight = sp -> sp.isCaptain() ? CAPTAIN_SCORER_WEIGHT : 1.0;
+        generateGoalEvents(match, true, homeGoals, homeStarters, scorerWeight, events);
+        generateGoalEvents(match, false, awayGoals, awayStarters, scorerWeight, events);
         generateCardEvents(match, true, homeStarters, events);
         generateCardEvents(match, false, awayStarters, events);
         matchEventRepository.saveAll(events);
         return events;
     }
 
-    private void generateGoalEvents(Match match, boolean homeSide, int goalCount, List<SquadPlayer> starters, List<MatchEvent> events) {
+    static void generateGoalEvents(Match match, boolean homeSide, int goalCount, List<SquadPlayer> starters,
+                                   ToDoubleFunction<SquadPlayer> scorerWeight, List<MatchEvent> events) {
         List<SquadPlayer> attackers = starters.stream().filter(MatchService::isAttacker).toList();
 
         if (attackers.isEmpty()) {
@@ -391,13 +354,15 @@ public class MatchService {
         }
 
         for (int i = 0; i < goalCount; i++) {
-            SquadPlayer scorer = pickWeighted(attackers, sp -> sp.isCaptain() ? CAPTAIN_SCORER_WEIGHT : 1.0);
+            SquadPlayer scorer = pickWeighted(attackers, scorerWeight);
             MatchEvent event = newEvent(match, homeSide, scorer, MatchEventType.GOAL);
             if (random.nextDouble() < ASSIST_CHANCE) {
                 // anyone but the keeper and the scorer, though usually another attacker
                 List<SquadPlayer> creators = starters.stream()
                         .filter(sp -> sp != scorer && sp.getPlayer().getPositionId() != LineupRules.GK).toList();
-                event.setAssistPlayer(pickWeighted(creators, sp -> isAttacker(sp) ? 3.0 : 1.0).getPlayer());
+                if (!creators.isEmpty()) {
+                    event.setAssistPlayer(pickWeighted(creators, sp -> isAttacker(sp) ? 3.0 : 1.0).getPlayer());
+                }
             }
             events.add(event);
         }
@@ -425,7 +390,7 @@ public class MatchService {
         return event;
     }
 
-    private static boolean isAttacker(SquadPlayer sp) {
+    static boolean isAttacker(SquadPlayer sp) {
         return sp.getPlayer().getPositionId() == LineupRules.MID || sp.getPlayer().getPositionId() == LineupRules.FWD;
     }
 
@@ -440,13 +405,13 @@ public class MatchService {
         return players.get(players.size() - 1); // only reachable through rounding
     }
 
-    private void savePerformances(Match match, boolean homeSide, List<SquadPlayer> starters, List<MatchEvent> events) {
+    List<MatchPerformance> savePerformances(Match match, boolean homeSide, List<SquadPlayer> starters, List<MatchEvent> events) {
         int scored = homeSide ? match.getHomeScore() : match.getAwayScore();
         int conceded = homeSide ? match.getAwayScore() : match.getHomeScore();
         // both squads can own the same player, so only this side's events are his
         List<MatchEvent> ours = events.stream().filter(e -> e.getHomeSide() == homeSide).toList();
 
-        matchPerformanceRepository.saveAll(starters.stream().map(sp -> {
+        return matchPerformanceRepository.saveAll(starters.stream().map(sp -> {
             Player player = sp.getPlayer();
             int goals = count(ours, e -> e.getEventType() == MatchEventType.GOAL && e.getPlayer() == player);
             int assists = count(ours, e -> e.getAssistPlayer() == player);
@@ -467,7 +432,7 @@ public class MatchService {
      * should not move this match (no real gameweeks in the player stats yet, or the valuation service is down).
      * The match itself is still played either way.
      */
-    private Map<Integer, Double> fetchPredictions(List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
+    Map<Integer, Double> fetchPredictions(List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
         // the gameweeks the stored totals cover, not today's count: dividing old totals by a newer count
         // would make every player look worse each week the data isn't refreshed
         int gameweeksPlayed = dataRefreshRepository.findById(DataRefresh.ID)
@@ -491,7 +456,7 @@ public class MatchService {
         }
     }
 
-    private void updatePlayerValuations(Match match, Map<Integer, Double> predictions, List<Integer> scorerPlayerIds) {
+    void updatePlayerValuations(Match match, Map<Integer, Double> predictions, List<Integer> scorerPlayerIds) {
         Set<Integer> scorers = new LinkedHashSet<>(scorerPlayerIds);
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime startOfDay = LocalDate.now().atStartOfDay();

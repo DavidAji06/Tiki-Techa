@@ -34,13 +34,14 @@ services:
     build: ./data-pipeline
     restart: unless-stopped
 
-  # loads players and fixtures on startup, then refreshes them daily. A failed run (FPL is down, or the
+  # loads players and fixtures on startup, then refreshes them every hour, so that
+  # league matches have a gameweek's points soon after it ends. A failed run (FPL is down, or the
   # backend hasn't created the tables yet) changes nothing and is tried again after five minutes
   ingest:
     build: ./data-pipeline
     restart: unless-stopped
     init: true # so stopping the container ends the loop straight away
-    command: ["sh", "-c", "while true; do if python ingest.py; then sleep 86400; else sleep 300; fi; done"]
+    command: ["sh", "-c", "while true; do if python ingest.py; then sleep 3600; else sleep 300; fi; done"]
     environment:
       DB_HOST: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

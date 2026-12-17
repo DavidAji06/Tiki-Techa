@@ -5,13 +5,12 @@ import Crest, { crestColours } from "@/components/Crest";
 import Icon from "@/components/Icon";
 import { surname } from "@/components/Pitch";
 import Shirt from "@/components/Shirt";
-import { Form, Kind } from "@/components/ui";
+import { Kind } from "@/components/MatchType";
+import { Form } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { Club } from "@/context/ClubContext";
 import { AI_LEVELS } from "@/lib/ai";
 import { apiUrl } from "@/lib/api";
-import { stakes } from "@/lib/league";
-import { dailyMarketAvailable } from "@/lib/match";
 import { formation, ordinal } from "@/lib/positions";
 import { HeadToHead } from "@/types/match";
 import { Player } from "@/types/player";
@@ -19,10 +18,11 @@ import { SquadDetail } from "@/types/squad";
 
 interface Starter { player: Player; captain: boolean }
 
-/** The screen before a match: who is playing, how they line up and what rides on it. Nothing is played until Kick off. */
-export default function Versus({ club, me, opponent, league, home, onDecide }: {
-  club: Club; me: string; opponent: { squadId: number; username: string; ai?: boolean }; league: boolean; home: boolean; onDecide: (kickOff: boolean) => void;
+/** The screen before a friendly: who is playing and how they line up. Nothing is played until Kick off. */
+export default function Versus({ club, me, opponent, onDecide }: {
+  club: Club; me: string; opponent: { squadId: number; username: string; ai?: boolean }; onDecide: (kickOff: boolean) => void;
 }) {
+  const home = !opponent.ai; // the AI always hosts
   const { authFetch } = useAuth();
   const [their, setTheir] = useState<SquadDetail | null>(null);
   const [record, setRecord] = useState<HeadToHead | null>(null);
@@ -48,43 +48,20 @@ export default function Versus({ club, me, opponent, league, home, onDecide }: {
   const mySide = { name: me, xi: club.players.filter((p) => p.starting), note: "You" };
   const theirSide = { name: opponent.username, xi: their?.players.filter((p) => p.starting) ?? [], note: their?.summary.difficulty ? `${AI_LEVELS[their.summary.difficulty].label} AI manager` : standing(club, opponent.squadId) };
   const [left, right] = home ? [mySide, theirSide] : [theirSide, mySide];
-  const table = club.league?.table;
-  const ride = league && table?.some((r) => r.squadId === opponent.squadId) ? stakes(table, club.squad.id, opponent.squadId) : null;
-  const movesPrices = !opponent.ai && dailyMarketAvailable(club.matches, club.squad.id, club.squads);
   const meetings = record ? record.won + record.drawn + record.lost : 0;
 
   return (
     <div className="relative flex min-h-full w-full flex-col justify-center overflow-clip px-4 pt-6 sm:px-8 sm:pb-6">
-      <div className="versus-left absolute inset-0" style={{ "--club": crestColours(left.name)[0] } as React.CSSProperties} aria-hidden="true" />
-      <div className="versus-right absolute inset-0" style={{ "--club": crestColours(right.name)[0] } as React.CSSProperties} aria-hidden="true" />
-
+      <Backdrop left={left.name} right={right.name} />
       <div className="relative mx-auto w-full max-w-5xl">
-        <div className="text-center"><Kind league={league} /></div>
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-8">
-          {[left, right].map((side, i) => (
-            <div key={i} className={`flex min-w-0 flex-col items-center gap-2 text-center ${i ? "enter-right col-start-3" : "enter-left"} row-start-1`}>
-              <Crest name={side.name} size={112} />
-              <h2 className="max-w-full truncate pb-1 !text-3xl !font-extrabold sm:!text-5xl">{side.name}</h2>
-              <p className="text-sm text-dim">{i ? "Away" : "Home"}, {side.note === "You" ? "you" : side.note}</p>
-            </div>
-          ))}
-          <span className="versus-v col-start-2 row-start-1 font-display text-6xl font-extrabold text-turf sm:text-8xl">v</span>
-        </div>
-
+        <div className="text-center"><Kind match={{ type: null, league: false }} /></div>
+        <FaceOff left={left} right={right} />
         <Formations left={left.xi} right={right.xi} />
 
         <div className="mt-4 grid gap-x-10 gap-y-4 text-center sm:grid-cols-2">
           <div>
             <h3 className="text-xl">What&apos;s at stake</h3>
-            {ride ? (
-              <dl className="mt-2 flex justify-center gap-6">
-                {([["Win", ride.win], ["Draw", ride.draw], ["Lose", ride.lose]] as const).map(([label, place]) => (
-                  <div key={label} className="flex flex-col-reverse"><dt className="text-sm text-dim">{label}</dt><dd className={`font-display text-3xl font-bold ${place < ride.now ? "text-up" : place > ride.now ? "text-down" : ""}`}>{ordinal(place)}</dd></div>
-                ))}
-              </dl>
-            ) : <p className="mt-2 text-dim">{opponent.ai ? "Nothing but pride: no points and no price changes." : "A friendly, so no league points."}</p>}
-            {ride && <p className="mt-1 text-sm text-dim">You&apos;re {ordinal(ride.now)}. Places assume one goal settles it.</p>}
-            {movesPrices && <p className="mt-1 text-sm text-dim">First match today, so starters&apos; prices can move.</p>}
+            <p className="mt-2 text-dim">Nothing but pride: friendlies don&apos;t earn points or move prices.</p>
           </div>
           <div>
             <h3 className="text-xl">Head to head</h3>
@@ -106,20 +83,46 @@ export default function Versus({ club, me, opponent, league, home, onDecide }: {
   );
 }
 
-function standing(club: Club, squadId: number) {
+export function standing(club: Club, squadId: number) {
   const place = (club.league?.table.findIndex((r) => r.squadId === squadId) ?? -1) + 1;
   return place ? `${ordinal(place)} in the league` : "manager";
 }
 
-/** Both XIs on one pitch, facing each other. Each line of players walks on in turn. */
-function Formations({ left, right }: { left: Starter[]; right: Starter[] }) {
-  const half = (xi: Starter[], mirrored: boolean) => (
+/** The two clubs' colours, meeting in the middle. */
+export function Backdrop({ left, right }: { left: string; right: string }) {
+  return (
+    <>
+      <div className="versus-left absolute inset-0" style={{ "--club": crestColours(left)[0] } as React.CSSProperties} aria-hidden="true" />
+      <div className="versus-right absolute inset-0" style={{ "--club": crestColours(right)[0] } as React.CSSProperties} aria-hidden="true" />
+    </>
+  );
+}
+
+export function FaceOff({ left, right }: { left: { name: string; note: string }; right: { name: string; note: string } }) {
+  return (
+    <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-8">
+      {[left, right].map((side, i) => (
+        <div key={i} className={`flex min-w-0 flex-col items-center gap-2 text-center ${i ? "enter-right col-start-3" : "enter-left"} row-start-1`}>
+          <Crest name={side.name} size={112} />
+          <h2 className="max-w-full truncate pb-1 !text-3xl !font-extrabold sm:!text-5xl">{side.name}</h2>
+          <p className="text-sm text-dim">{i ? "Away" : "Home"}, {side.note === "You" ? "you" : side.note}</p>
+        </div>
+      ))}
+      <span className="versus-v col-start-2 row-start-1 font-display text-6xl font-extrabold text-turf sm:text-8xl">v</span>
+    </div>
+  );
+}
+
+/** Both XIs on one pitch, facing each other. Each line of players walks on in turn. A number, if there is one, is what counts for him in this match. */
+export function Formations({ left, right }: { left: (Starter & { number?: string })[]; right: (Starter & { number?: string })[] }) {
+  const half = (xi: typeof left, mirrored: boolean) => (
     <div className="flex min-w-0 flex-1 justify-around">
       {(mirrored ? [4, 3, 2, 1] : [1, 2, 3, 4]).map((position) => (
         <div key={position} className="flex min-w-0 flex-1 flex-col items-center justify-around">
-          {xi.filter((s) => s.player.positionId === position).map(({ player, captain }) => (
+          {xi.filter((s) => s.player.positionId === position).map(({ player, captain, number }) => (
             <span key={player.id} className="walk-on flex max-w-full flex-col items-center" style={{ animationDelay: `${300 + position * 110}ms` }}>
-              <span className="relative"><Shirt club={player.team.shortName} size={30} />{captain && <Armband />}</span>
+              <span className="relative"><Shirt club={player.team.shortName} size={30} />{captain && <Armband />}
+                {number !== undefined && <span className="kind-number absolute -bottom-1 left-1/2 -translate-x-1/2 rounded px-1 text-xs font-extrabold leading-4">{number}</span>}</span>
               <span className="max-w-full truncate text-xs font-semibold max-sm:hidden">{surname(player.name)}</span>
             </span>
           ))}
@@ -130,7 +133,7 @@ function Formations({ left, right }: { left: Starter[]; right: Starter[] }) {
   const shape = (xi: Starter[]) => (xi.length ? formation(xi.map((s) => s.player.positionId)) : "");
   return (
     <div className="mt-4">
-      <div className="relative h-64 overflow-hidden rounded-[10px] bg-grass sm:h-72">
+      <div className="relative h-72 overflow-hidden rounded-[10px] bg-grass sm:h-80">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full text-chalk" fill="none" stroke="currentColor" aria-hidden="true">
           <path vectorEffect="non-scaling-stroke" strokeWidth="1.5" d="M2 4h96v92H2zM50 4v92M2 26h13v48H2M98 26H85v48h13" />
           <ellipse vectorEffect="non-scaling-stroke" strokeWidth="1.5" cx="50" cy="50" rx="8" ry="20" />

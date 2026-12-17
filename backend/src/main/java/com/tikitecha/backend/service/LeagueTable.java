@@ -7,26 +7,28 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.tikitecha.backend.model.Match;
-import com.tikitecha.backend.model.Squad;
-
-/** Works the standings out from the league matches, so there is no stored total that could drift. */
+/** Works standings out from results, so there is no stored total that could drift. */
 public final class LeagueTable {
 
     private static final int POINTS_FOR_WIN = 3;
     private static final int POINTS_FOR_DRAW = 1;
     private static final int FORM_LENGTH = 5;
 
+    /** Someone in the table. Results refer to them by key: the league place, which can change hands. */
+    public record Entry(Long key, Long squadId, String username, boolean ai) {}
+
+    public record Result(Long homeKey, Long awayKey, int homeScore, int awayScore, LocalDateTime playedAt) {}
+
     /** form is most recent last, e.g. "WWDL"; previousPosition is where the squad stood at the given time. */
-    public record Row(Long squadId, String username, int played, int won, int drawn, int lost,
+    public record Row(Long squadId, String username, boolean ai, int played, int won, int drawn, int lost,
                       int goalsFor, int goalsAgainst, int points, String form, int previousPosition) {}
 
     private static final class Tally {
-        private final Squad squad;
+        private final Entry entry;
         private int won, drawn, lost, goalsFor, goalsAgainst;
         private final StringBuilder form = new StringBuilder();
 
-        private Tally(Squad squad) { this.squad = squad; }
+        private Tally(Entry entry) { this.entry = entry; }
 
         private void add(int scored, int conceded) {
             goalsFor += scored;
@@ -37,34 +39,34 @@ public final class LeagueTable {
         }
         private int points() { return won * POINTS_FOR_WIN + drawn * POINTS_FOR_DRAW; }
         private int goalDifference() { return goalsFor - goalsAgainst; }
-        private String username() { return squad.getUser().getUsername(); }
+        private String username() { return entry.username(); }
     }
 
     private LeagueTable() {}
 
     /**
-     * @param matches league matches, oldest first
+     * @param results oldest first
      * @param previous the time that previousPosition compares with, normally the start of today
      */
-    public static List<Row> build(Collection<Squad> squads, List<Match> matches, LocalDateTime previous) {
-        List<Tally> before = standings(squads, matches.stream().filter(m -> m.getPlayedAt().isBefore(previous)).toList());
-        List<Long> order = before.stream().map(t -> t.squad.getId()).toList();
-        return standings(squads, matches).stream()
-                .map(t -> new Row(t.squad.getId(), t.username(), t.won + t.drawn + t.lost, t.won, t.drawn, t.lost,
+    public static List<Row> build(Collection<Entry> entries, List<Result> results, LocalDateTime previous) {
+        List<Tally> before = standings(entries, results.stream().filter(r -> r.playedAt().isBefore(previous)).toList());
+        List<Long> order = before.stream().map(t -> t.entry.key()).toList();
+        return standings(entries, results).stream()
+                .map(t -> new Row(t.entry.squadId(), t.username(), t.entry.ai(), t.won + t.drawn + t.lost, t.won, t.drawn, t.lost,
                         t.goalsFor, t.goalsAgainst, t.points(),
                         t.form.substring(Math.max(0, t.form.length() - FORM_LENGTH)),
-                        order.indexOf(t.squad.getId()) + 1))
+                        order.indexOf(t.entry.key()) + 1))
                 .toList();
     }
 
-    private static List<Tally> standings(Collection<Squad> squads, List<Match> matches) {
+    private static List<Tally> standings(Collection<Entry> entries, List<Result> results) {
         Map<Long, Tally> tallies = new LinkedHashMap<>();
-        squads.forEach(s -> tallies.put(s.getId(), new Tally(s)));
-        for (Match m : matches) {
-            Tally home = tallies.get(m.getHomeSquad().getId());
-            Tally away = tallies.get(m.getAwaySquad().getId());
-            if (home != null) home.add(m.getHomeScore(), m.getAwayScore());
-            if (away != null) away.add(m.getAwayScore(), m.getHomeScore());
+        entries.forEach(e -> tallies.put(e.key(), new Tally(e)));
+        for (Result r : results) {
+            Tally home = tallies.get(r.homeKey());
+            Tally away = tallies.get(r.awayKey());
+            if (home != null) home.add(r.homeScore(), r.awayScore());
+            if (away != null) away.add(r.awayScore(), r.homeScore());
         }
         return tallies.values().stream()
                 .sorted(Comparator.comparingInt(Tally::points)

@@ -9,9 +9,9 @@ export const AI_LEVELS: Record<AiLevel, { label: string; blurb: string }> = {
 };
 const ORDER = Object.keys(AI_LEVELS) as AiLevel[];
 
-/** The AI managers, easiest first. */
+/** The AI managers who play friendlies, easiest first. */
 export const aiManagers = (squads: SquadSummary[]) =>
-  squads.filter((s) => s.difficulty).sort((a, b) => ORDER.indexOf(a.difficulty!) - ORDER.indexOf(b.difficulty!));
+  squads.filter((s) => s.difficulty && !s.inLeagues).sort((a, b) => ORDER.indexOf(a.difficulty!) - ORDER.indexOf(b.difficulty!));
 
 const KEY = "ai-level";
 const EVENT = "ai-level-change";

@@ -27,9 +27,11 @@ export type AiLevel = "EASY" | "MEDIUM" | "HARD" | "EXPERT";
 export interface SquadSummary {
   id: number;
   username: string;
-  /** null for AI managers and for anyone who hasn't picked yet */
+  /** null for the AI managers who play friendlies and for anyone who hasn't picked yet */
   colours: Colours | null;
   ai: boolean;
+  /** an AI manager who fills a league place, rather than one of the four who play friendlies */
+  inLeagues: boolean;
   /** set only for AI managers */
   difficulty: AiLevel | null;
   playerCount: number;

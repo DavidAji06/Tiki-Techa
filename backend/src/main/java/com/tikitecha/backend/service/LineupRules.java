@@ -1,5 +1,7 @@
 package com.tikitecha.backend.service;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 import com.tikitecha.backend.model.SquadPlayer;
@@ -20,6 +22,38 @@ public final class LineupRules {
     static void validateStartingXI(List<SquadPlayer> starters) {
         validatePositions(starters.stream().map(sp -> sp.getPlayer().getPositionId()).toList());
     }
+
+    /**
+     * The XI a squad plays with once the deadline has passed: the saved one if it is legal, otherwise the
+     * best the squad can field. That can be fewer than eleven players, or a position short.
+     */
+    static List<SquadPlayer> playableXI(List<SquadPlayer> squad) {
+        List<SquadPlayer> saved = squad.stream().filter(SquadPlayer::isStarting).toList();
+        if (isValidStartingXI(saved)) {
+            return saved;
+        }
+        // saved starters keep their places as far as possible, then the highest scorers come in
+        List<SquadPlayer> ranked = squad.stream().sorted(Comparator.comparing(SquadPlayer::isStarting).reversed()
+                .thenComparing(sp -> -sp.getPlayer().getTotalPoints())
+                .thenComparing(sp -> sp.getPlayer().getId())).toList();
+        List<SquadPlayer> xi = new ArrayList<>();
+        for (int position = GK; position <= FWD; position++) {
+            int wanted = position;
+            ranked.stream().filter(sp -> sp.getPlayer().getPositionId() == wanted).limit(FEWEST[position]).forEach(xi::add);
+        }
+        for (SquadPlayer sp : ranked) {
+            int position = sp.getPlayer().getPositionId();
+            long already = xi.stream().filter(x -> x.getPlayer().getPositionId() == position).count();
+            if (xi.size() < 11 && !xi.contains(sp) && already < MOST[position]) {
+                xi.add(sp);
+            }
+        }
+        return xi;
+    }
+
+    // per position id
+    private static final int[] FEWEST = {0, 1, 3, 2, 1};
+    private static final int[] MOST = {0, 1, 5, 5, 3};
 
     /** Whether the given starters form a legal starting XI (the squad can play a match). */
     public static boolean isValidStartingXI(List<SquadPlayer> starters) {

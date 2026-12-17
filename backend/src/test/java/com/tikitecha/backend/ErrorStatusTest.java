@@ -18,7 +18,7 @@ import com.tikitecha.backend.security.JwtService;
  * Errors must keep their own status: the frontend logs the user out on a 401. Uses a real server,
  * because MockMvc doesn't forward errors to /error.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties = "league.scheduler.enabled=false", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ErrorStatusTest {
 
     @Value("${local.server.port}")
@@ -50,6 +50,8 @@ class ErrorStatusTest {
     void protectedPathsStillNeedALogin() throws Exception {
         assertEquals(401, get("/api/squads/me", false));
         assertEquals(401, get("/api/account", false));
+        assertEquals(401, get("/api/league", false));
+        assertEquals(404, get("/api/league", true));
         assertEquals(401, get("/api/nope", false));
         assertEquals(401, get("/error", false));
     }

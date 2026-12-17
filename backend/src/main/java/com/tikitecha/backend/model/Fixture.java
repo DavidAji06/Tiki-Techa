@@ -21,6 +21,10 @@ public class Fixture {
     private OffsetDateTime kickoffTime;
     private Integer gameweek;
 
+    /** The real match is over and its points are final. Written by ingest.py. */
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
+    private boolean finished;
+
     public Fixture() {}
 
     public Integer getId() { return id; }
@@ -31,6 +35,8 @@ public class Fixture {
     public void setAwayTeam(Team awayTeam) { this.awayTeam = awayTeam; }
     public OffsetDateTime getKickoffTime() { return kickoffTime; }
     public void setKickoffTime(OffsetDateTime kickoffTime) { this.kickoffTime = kickoffTime; }
+    public boolean isFinished() { return finished; }
+    public void setFinished(boolean finished) { this.finished = finished; }
     public Integer getGameweek() { return gameweek; }
     public void setGameweek(Integer gameweek) { this.gameweek = gameweek; }
 }

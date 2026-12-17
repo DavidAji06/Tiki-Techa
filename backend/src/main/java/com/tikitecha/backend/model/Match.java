@@ -30,41 +30,76 @@ public class Match {
     @Column(name = "played_at", nullable = false)
     private LocalDateTime playedAt;
 
-    /** The squad whose manager started this match; it is charged for the match's price movements. */
+    /** The squad whose manager started this friendly. */
     @ManyToOne
     @JoinColumn(name = "initiated_by_squad_id")
     @JsonIgnore
     private Squad initiatedBy;
 
-    /** Whether this match moved market prices (see MatchService.MAX_PRICE_MOVING_MATCHES_PER_DAY). */
+    /** null for a friendly, and for matches in the league that came before the colour leagues. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "type")
+    private MatchType type;
+
+    /** The real gameweek a league match belongs to. */
+    private Integer gameweek;
+
+    // what the score came from, after the game plans; only league matches have these
+    @Column(name = "home_attack")
+    private Double homeAttack;
+    @Column(name = "home_defense")
+    private Double homeDefense;
+    @Column(name = "away_attack")
+    private Double awayAttack;
+    @Column(name = "away_defense")
+    private Double awayDefense;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "home_plan")
+    private GamePlan homePlan;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "away_plan")
+    private GamePlan awayPlan;
+
+    public MatchType getType() { return type; }
+    public void setType(MatchType type) { this.type = type; }
+    public Integer getGameweek() { return gameweek; }
+    public void setGameweek(Integer gameweek) { this.gameweek = gameweek; }
+    public Double getHomeAttack() { return homeAttack; }
+    public Double getHomeDefense() { return homeDefense; }
+    public Double getAwayAttack() { return awayAttack; }
+    public Double getAwayDefense() { return awayDefense; }
+    public GamePlan getHomePlan() { return homePlan; }
+    public GamePlan getAwayPlan() { return awayPlan; }
+
+    public void setHomeBasis(double attack, double defense, GamePlan plan) {
+        this.homeAttack = attack;
+        this.homeDefense = defense;
+        this.homePlan = plan;
+    }
+
+    public void setAwayBasis(double attack, double defense, GamePlan plan) {
+        this.awayAttack = attack;
+        this.awayDefense = defense;
+        this.awayPlan = plan;
+    }
+
+    /** Whether this match moved market prices. Only league matches with a real manager in them do. */
     @Column(name = "prices_updated", nullable = false, columnDefinition = "boolean not null default false")
     private boolean pricesUpdated;
 
     /**
-     * "homeId-awayId" for a league match, null for a friendly. The unique constraint is what guarantees
-     * each pair plays only once at each ground, even if both managers press play at the same moment.
+     * "homeId-awayId" for a match in the old league, where every user played every other; null otherwise.
+     * Kept so that those matches stay in managers' histories as league matches.
      */
     @Column(name = "league_key", unique = true)
     @JsonIgnore
     private String leagueKey;
 
-    public static String leagueKey(Long homeSquadId, Long awaySquadId) {
-        return homeSquadId + "-" + awaySquadId;
-    }
-
-    public String getLeagueKey() {
-        return leagueKey;
-    }
-
-    public void setLeagueKey(String leagueKey) {
-        this.leagueKey = leagueKey;
-    }
-
     public boolean isLeague() {
-        return leagueKey != null;
+        return type != null || leagueKey != null;
     }
 
-    /** null for matches played before this was recorded. */
+    /** null for league matches, which nobody starts, and for matches played before this was recorded. */
     public Long getInitiatedBySquadId() {
         return initiatedBy == null ? null : initiatedBy.getId();
     }

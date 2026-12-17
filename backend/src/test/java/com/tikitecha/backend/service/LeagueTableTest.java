@@ -7,35 +7,17 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.tikitecha.backend.model.Match;
-import com.tikitecha.backend.model.Squad;
-import com.tikitecha.backend.model.User;
-
 class LeagueTableTest {
 
     private static final LocalDateTime TODAY = LocalDateTime.of(2026, 12, 16, 0, 0);
 
-    private final Squad ada = squad(1, "ada");
-    private final Squad bob = squad(2, "bob");
-    private final Squad cat = squad(3, "cat");
-    private final List<Squad> everyone = List.of(cat, bob, ada);
+    private final LeagueTable.Entry ada = new LeagueTable.Entry(1L, 101L, "ada", false);
+    private final LeagueTable.Entry bob = new LeagueTable.Entry(2L, 102L, "bob", false);
+    private final LeagueTable.Entry cat = new LeagueTable.Entry(3L, 103L, "cat", true);
+    private final List<LeagueTable.Entry> everyone = List.of(cat, bob, ada);
 
-    private static Squad squad(long id, String username) {
-        Squad squad = new Squad();
-        squad.setId(id);
-        squad.setUser(new User(username, "hash"));
-        return squad;
-    }
-
-    private static Match match(Squad home, int homeScore, int awayScore, Squad away, LocalDateTime at) {
-        Match match = new Match();
-        match.setHomeSquad(home);
-        match.setAwaySquad(away);
-        match.setHomeScore(homeScore);
-        match.setAwayScore(awayScore);
-        match.setPlayedAt(at);
-        match.setLeagueKey(Match.leagueKey(home.getId(), away.getId()));
-        return match;
+    private static LeagueTable.Result match(LeagueTable.Entry home, int homeScore, int awayScore, LeagueTable.Entry away, LocalDateTime at) {
+        return new LeagueTable.Result(home.key(), away.key(), homeScore, awayScore, at);
     }
 
     private static List<String> order(List<LeagueTable.Row> rows) {
@@ -49,7 +31,7 @@ class LeagueTableTest {
                 match(ada, 1, 1, cat, TODAY.minusDays(2)),
                 match(bob, 3, 1, ada, TODAY.minusDays(1))), TODAY).stream()
                 .filter(r -> r.username().equals("ada")).findFirst().orElseThrow();
-        assertEquals(new LeagueTable.Row(1L, "ada", 3, 1, 1, 1, 4, 4, 4, "WDL", row.previousPosition()), row);
+        assertEquals(new LeagueTable.Row(101L, "ada", false, 3, 1, 1, 1, 4, 4, 4, "WDL", row.previousPosition()), row);
     }
 
     @Test
@@ -81,7 +63,7 @@ class LeagueTableTest {
 
     @Test
     void formKeepsTheLastFive() {
-        List<Match> matches = java.util.stream.IntStream.range(0, 7)
+        List<LeagueTable.Result> matches = java.util.stream.IntStream.range(0, 7)
                 .mapToObj(i -> match(ada, i < 3 ? 0 : 2, 1, bob, TODAY.minusDays(10 - i))).toList();
         assertEquals("LWWWW", LeagueTable.build(List.of(ada), matches, TODAY).get(0).form());
     }

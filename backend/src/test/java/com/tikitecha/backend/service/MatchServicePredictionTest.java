@@ -1,7 +1,8 @@
 package com.tikitecha.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -64,15 +65,24 @@ class MatchServicePredictionTest {
                 .thenReturn(Optional.of(new DataRefresh(OffsetDateTime.now().minusWeeks(4), 7)));
         when(valuationClient.predictNextPoints(any(), anyLong())).thenReturn(Map.of());
 
-        assertTrue(service.simulateMatch(1L, 2L, false, true).isPricesUpdated());
+        assertNotNull(service.fetchPredictions(startingXI(100), startingXI(200)));
         verify(valuationClient).predictNextPoints(any(), eq(7L));
     }
 
     @Test
-    void playsWithoutMovingPricesBeforeTheFirstRefresh() {
+    void leavesPricesAloneBeforeTheFirstRefresh() {
         when(dataRefreshes.findById(DataRefresh.ID)).thenReturn(Optional.empty());
 
-        assertFalse(service.simulateMatch(1L, 2L, false, true).isPricesUpdated());
+        assertNull(service.fetchPredictions(startingXI(100), startingXI(200)));
+        verify(valuationClient, never()).predictNextPoints(any(), anyLong());
+    }
+
+    @Test
+    void friendliesNeverMovePrices() {
+        when(dataRefreshes.findById(DataRefresh.ID))
+                .thenReturn(Optional.of(new DataRefresh(OffsetDateTime.now(), 7)));
+
+        assertFalse(service.simulateMatch(1L, 2L, true).isPricesUpdated());
         verify(valuationClient, never()).predictNextPoints(any(), anyLong());
     }
 

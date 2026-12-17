@@ -48,14 +48,14 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Sensitive fields (password hashes) excluded from all API responses via `@JsonIgnore`
 - Registration input validated (username 3–30 of letters, digits, `_ . -`; password 8 characters to BCrypt's 72-byte limit); duplicate usernames, and duplicate squads for one user, are rejected by database unique constraints, so even simultaneous requests get a clean 409
 - Missing, invalid or expired tokens get a 401; the frontend then logs the user out and returns them to the login page with a "session expired" message
-- **Colours**: every manager belongs to Tempo, Riot or Bastion, picked when registering (older accounts pick at their next login). They change the accent colour, crest edge and, later, which league you play in, but never how strong a squad is
+- **Colours**: every manager belongs to Tempo, Riot or Bastion, picked when registering (older accounts pick at their next login). They decide the accent colour, the crest edge and which league you play in, but never how strong a squad is. Switching sides is only possible between seasons
 - Frontend: `/register` and `/login` pages, JWT stored client-side and attached automatically to authenticated requests
 
 **Data Pipeline**
 - Python script ingesting real Premier League team, player, and fixture data from the official FPL API
 - UPSERT semantics (safe to re-run for weekly data refreshes) with transactional rollback on failure
 - Refreshes never erase the in-game market: FPL's real price is stored separately (`fpl_cost`), and a refresh moves each in-game price only by how much the real price changed since the last refresh. These real-world changes are written to the same `price_changes` log as match-driven ones, so every price can be traced back through the log
-- Each refresh also saves every player's last five real gameweeks (`player_gameweeks`), which drive the form chart and the in-form marker
+- Each refresh also saves every player's last five real gameweeks (`player_gameweeks`), which drive the form chart, the in-form marker and Gameweek Matches, plus any older one a league match is still waiting for
 - Correct currency handling: prices stored as `BigDecimal`/`Decimal` throughout, never floating point
 
 **Player Data API**
@@ -88,14 +88,20 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - `AiSquadBuilder` picks the squads from current player stats. Expert is the strongest squad it can find for the budget; the other levels aim for 88%, 70% and 45% of its ratings. They are created on first use and rebuilt once a day, so they can't go stale as real form changes
 - The AI accounts can't be logged in to, and usernames starting `ai_` are reserved. The original `ai_manager` account becomes the medium level, keeping its match history
 - Deterministic weakness-scouting: before kickoff the AI compares the user's attack and defense ratings, then presses forward against a weak defense or sits back against a weak attack. The boost grows with the level, and Easy doesn't adapt at all
-- Matches against the AI are practice: they never earn league points or move prices
+- Friendlies against them are practice: they never earn league points or move prices
 - `GET /api/matches/vs-ai/benchmark` runs N simulations against a chosen AI and returns a win/draw/loss tally
 
-**League**
-- Users play every other user twice, once at home and once away: 3 points for a win, 1 for a draw, then goal difference and goals scored. Extra matches are friendlies
-- Standings are worked out from the recorded matches (`LeagueTable`), so there is no stored total that could drift
-- Each pairing can only be played once per ground, guaranteed by a database unique constraint (`matches.league_key`) even if both managers press play at the same moment
-- Anyone's squad can be viewed before playing them (`GET /api/squads/{id}`). Budgets aren't secret: match and fixture responses include both squads' remaining budget
+**Colour leagues**
+- Tempo, Riot and Bastion each have a league of 20. Everyone plays everyone home and away: 38 matches, two per real gameweek, so a season covers gameweeks 1-19 or 20-38. A season opened late is shorter
+- **Two kinds of match every gameweek**, sharing one deadline (the gameweek's first real kick-off), when every XI, captain and game plan is locked:
+  - **Season Match**, judged on the whole season: played at the deadline from season totals and *club form* (a player's ratings in your last four league matches, worth up to 10% either way), with some luck
+  - **Gameweek Match**, judged on that gameweek only: played once the gameweek's last real match is final, from the real points the locked XI scored. No luck: the same points always give the same score
+- **Game plans**: Attack, Balanced or Defend trade 20% of one end for the other, hidden until the match has been played
+- Matches play themselves. A lineup left incomplete at the deadline is completed by the game from the squad
+- Named AI managers of mixed strength hold every place no real manager has taken. A manager with a full XI takes over from a mid-table AI manager, with their points and remaining fixtures; when a division has no AI managers left, another opens
+- `SeasonService` runs all of this every 30 seconds from what is stored, so after any downtime it simply catches up. It assumes a single backend (`LEAGUE_SCHEDULER_ENABLED=false` turns it off)
+- Standings are worked out from the results (`LeagueTable`), so there is no stored total that could drift
+- Only league matches with a real manager in them move prices
 
 **Valuation Model**
 - A Linear Regression model trained on real per-gameweek player histories pulled from FPL's own historical API (`element-summary/{id}/`), predicting a player's **next-gameweek points** from their season-to-date form: per-gameweek averages of minutes, points, goals, assists and clean sheets
@@ -103,14 +109,14 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Honestly evaluated against a baseline (always predicting the training mean) on a **time-based split** — trained on earlier gameweeks, tested on later ones, so no future data leaks into training: model MAE 1.24 vs. baseline 1.79 points (~31% better)
 - Served live from a separate FastAPI microservice (`data-pipeline/valuation_service.py`), called by the Spring Boot backend once per simulated match with a single batched request for every starter. The call is made before the match's database transaction opens, so a slow or unavailable service never holds a connection or row locks; if it is down the match is still played, just without price changes
 - Drives an in-game price mechanic: a starter's price rises 0.1 when predicted to score ≥ 4.0 points, falls 0.1 below 3.0, and holds in between, plus a 0.1 bump for actually scoring in that match — a deliberately more dynamic, more frequent pricing model than real FPL's
-- **Abuse-resistant market**: only matches against other users can move prices, and each squad can start only one price-moving match per day (later matches are still played, just without price changes), so replaying matches can't farm price rises; each player's net price movement is also capped at ±0.3 per day and prices never fall below 3.5. Every movement is recorded in a `price_changes` table that serves as both the audit log and the source for the daily cap, and the player rows are locked during the update so concurrent matches can't both overshoot the cap
+- **Abuse-resistant market**: only league matches with a real manager in them move prices, and nobody can start one, so prices can't be farmed by replaying matches. Each player's net movement is also capped at ±0.3 per day and prices never fall below 3.5. Every movement is recorded in a `price_changes` table that serves as both the audit log and the source for the daily cap, and the player rows are locked during the update so concurrent matches can't both overshoot the cap
 
 **Frontend**
 - Functional coverage of every backend feature through Phase 5 (auth, player browsing/buying, squad management, lineup editing, match simulation)
 - One visual system across every page: forest green surfaces, a turf green accent, and Sofia Sans with its extra condensed cut for headings and scores
 - Dark and light themes, a fixed sidebar on desktop and a bottom bar on phones
 - Drag-and-drop pitch for picking the XI, a 3D player carousel on the market, and a match centre that plays each result out minute by minute. The effects (`components/fx`) are hand-written, with no animation library, and respect the reduced motion setting
-- **Versus screen** before every match: both crests, both XIs facing each other, what a win, draw or defeat would do to your league place, and the head-to-head record. Nothing is played until "Kick off"
+- **Versus screen** before a friendly, and a **match-up page** for every league fixture: both XIs facing each other with the number that counts on each shirt, what decides this kind of match, your game plan and what each result would do to your league place. After a league match, "Why you won" shows where the score came from
 - **After the match**: the winner's colours take over the scoreboard, with goalscorers, player of the match, top ratings and price changes
 - **Movement with a meaning**: league rows, form and prices animate from what you last saw to what is true now (`lib/seen.ts`), and open pages refresh every minute so other managers' results show up by themselves. The date of the next real gameweek is shown on the Club and Fixtures pages
 - **Squad cards**: borders by position (colours checked for colour-blind readers and always labelled), markers for the captain and in-form players (five or more points a week over the last five), and a side panel with stats, price and recent points
@@ -200,15 +206,16 @@ The `ingest` service loads the players a few minutes after the first start and r
 | POST   | `/api/transfers/buy`          | Yes            | Buy a player into the authenticated user's squad|
 | POST   | `/api/transfers/sell`         | Yes            | Sell a player from the authenticated user's squad, refunded at current market price |
 | GET    | `/api/transfers`              | Yes            | List the authenticated user's own transactions, optionally filtered by `type`, `minAmount`, `maxAmount` |
-| POST   | `/api/matches`                | Yes            | Play `opponentSquadId`. Optional: `league` (default false) and `home` (default true). The first match a squad starts against another user each day triggers capped valuation updates |
+| POST   | `/api/matches`                | Yes            | Play a friendly against `opponentSquadId`. Optional: `home` (default true) |
 | GET    | `/api/matches/me`             | Yes            | The authenticated user's 20 most recent matches, newest first |
 | GET    | `/api/matches/{id}/events`    | Yes            | Get the event timeline for a match your squad played, ordered by minute |
 | GET    | `/api/matches/{id}/performances` | Yes         | Every starter's rating, goals, assists and price change in a match your squad played, best first |
 | GET    | `/api/matches/head-to-head/{squadId}` | Yes    | The authenticated user's record against one squad |
 | GET    | `/api/fixtures/next-gameweek` | Yes            | The next real gameweek and its first kick-off |
 | GET    | `/api/matches/vs-ai/benchmark`| Yes            | Run `runs` (default 50, max 500) simulations against the AI squad `aiSquadId` and return a win/draw/loss tally (nothing recorded, no price changes) |
-| GET    | `/api/league/table`           | Yes            | League standings, with form and position at the start of today |
-| GET    | `/api/league/fixtures`        | Yes            | The authenticated user's home and away match against every other user, with results |
+| GET    | `/api/league`                 | Yes            | The authenticated user's league: season, standings, their fixtures with deadlines, game plans and results, and club form |
+| GET    | `/api/league/fixtures/{id}`   | Yes            | Both sides of one of the user's fixtures, with the number that counts for each starter |
+| PUT    | `/api/league/fixtures/{id}/plan` | Yes         | Choose `plan` (`ATTACK`, `BALANCED` or `DEFEND`) before the deadline |
 
 ## Roadmap
 
@@ -225,7 +232,7 @@ The `ingest` service loads the players a few minutes after the first start and r
 
 - **Refresh-token auth**: short-lived in-memory access token + long-lived httpOnly-cookie refresh token, rather than the current single long-lived JWT — considered and consciously deferred in favor of shipping features first.
 - **Match opponents**: opponents are currently picked from a list of every squad; planned options are challenging a friend directly or being matched against a randomly generated opponent squad.
-- **League seasons**: the league currently runs forever; a fixed end date, a champion and a reset would give it a shape.
+- **Private leagues** with a join code, and an end of season with a champion, a table between the three sides, and promotion and relegation
 - **Single-player lineup toggle**: new signings always join the bench and the XI can only be changed through the full lineup PATCH; a dedicated single-player swap would be a smaller, more ergonomic addition.
 
 ## Notes

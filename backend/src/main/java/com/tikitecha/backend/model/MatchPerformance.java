@@ -45,6 +45,19 @@ public class MatchPerformance {
     @Column(nullable = false)
     private int assists;
 
+    /** Gameweek Matches only: the real points that counted. */
+    @Column(name = "gameweek_points")
+    private Integer gameweekPoints;
+
+    /** Season Matches only: what his club form added to his numbers, from -0.1 to 0.1. */
+    @Column(name = "club_form")
+    private Double clubForm;
+
+    public Integer getGameweekPoints() { return gameweekPoints; }
+    public void setGameweekPoints(Integer gameweekPoints) { this.gameweekPoints = gameweekPoints; }
+    public Double getClubForm() { return clubForm; }
+    public void setClubForm(Double clubForm) { this.clubForm = clubForm; }
+
     protected MatchPerformance() {}
 
     public MatchPerformance(Match match, Player player, boolean homeSide, boolean captain, BigDecimal rating, int goals, int assists) {
@@ -61,6 +74,7 @@ public class MatchPerformance {
     public boolean isHomeSide() { return homeSide; }
     public boolean isCaptain() { return captain; }
     public BigDecimal getRating() { return rating; }
+    public void setRating(BigDecimal rating) { this.rating = rating; }
     public int getGoals() { return goals; }
     public int getAssists() { return assists; }
 }

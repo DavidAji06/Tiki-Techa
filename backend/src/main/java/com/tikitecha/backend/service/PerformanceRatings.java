@@ -12,6 +12,11 @@ final class PerformanceRatings {
 
     private PerformanceRatings() {}
 
+    /** A Gameweek Match rating: real points and nothing else, so 2 for just playing is an ordinary 6. */
+    static BigDecimal rateGameweek(int points) {
+        return BigDecimal.valueOf(Math.clamp(5.2 + points * 0.4, MIN, MAX)).setScale(1, RoundingMode.HALF_UP);
+    }
+
     /** @param variation the part of his game that the events don't show; about -0.6 to 0.6 */
     static BigDecimal rate(int positionId, int goals, int assists, int scored, int conceded,
                            boolean yellow, boolean red, double variation) {

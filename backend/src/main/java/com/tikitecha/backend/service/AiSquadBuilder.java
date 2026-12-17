@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.function.ToDoubleFunction;
 
 import com.tikitecha.backend.model.AiDifficulty;
@@ -64,7 +65,7 @@ final class AiSquadBuilder {
     /** A squad for every level, or an empty map if there aren't enough players yet (nothing ingested). */
     static Map<AiDifficulty, Selection> buildAll(List<Player> players) {
         Map<AiDifficulty, Selection> squads = new EnumMap<>(AiDifficulty.class);
-        Optional<Selection> best = pick(players, (player, slot) -> score(player));
+        Optional<Selection> best = best(players);
         if (best.isEmpty()) {
             return squads;
         }
@@ -79,6 +80,28 @@ final class AiSquadBuilder {
                     .ifPresent(selection -> squads.put(level, selection));
         }
         return squads;
+    }
+
+    /**
+     * A squad of the given strength for a manager in a colour league. Managers have their own taste in
+     * players, worked out from the seed, so two of the same strength don't turn up with the same team.
+     */
+    static Optional<Selection> build(List<Player> players, Selection best, double strength, long seed) {
+        Random random = new Random(seed);
+        Map<Integer, Double> taste = new HashMap<>();
+        players.stream().sorted(Comparator.comparing(Player::getId))
+                .forEach(p -> taste.put(p.getId(), random.nextDouble()));
+        double attack = best.attack() * strength;
+        double defense = best.defense() * strength;
+        return pick(players, (player, slot) -> {
+            double target = slot.share() * (slot.attacking() ? attack : defense);
+            return taste.get(player.getId()) * 0.3 * Math.max(target, 1) - Math.abs(score(player) - target);
+        });
+    }
+
+    /** The strongest squad, which the others are measured against; empty if nothing has been ingested. */
+    static Optional<Selection> best(List<Player> players) {
+        return pick(players, (player, slot) -> score(player));
     }
 
     /** What a player adds to the rating MatchService works out for his half of the pitch. */

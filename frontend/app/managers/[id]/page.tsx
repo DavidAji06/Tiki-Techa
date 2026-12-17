@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import ClubGate from "@/components/ClubGate";
 import ColoursBadge from "@/components/ColoursBadge";
 import Crest from "@/components/Crest";
+import { TypeTag } from "@/components/MatchType";
 import { Pitch, PlayerToken } from "@/components/Pitch";
 import Ratings from "@/components/Ratings";
 import { useMomentum } from "@/components/fx/useMomentum";
@@ -71,7 +72,7 @@ function Manager({ detail: { summary, players }, club }: { detail: SquadDetail; 
           <h1 className="break-words">{summary.username}</h1>
           {summary.colours && <p data-colours={summary.colours} className="mt-2 flex items-center gap-2 font-semibold text-turf"><ColoursBadge colours={summary.colours} size={24} />{COLOURS[summary.colours].name}</p>}
           <p className="mt-2 max-w-[52ch] text-dim">
-            {summary.difficulty ? `${AI_LEVELS[summary.difficulty].label} AI manager. ${AI_LEVELS[summary.difficulty].blurb}` : isMe ? "This is how other managers see you." : position ? `${ordinal(position)} in the league` : "Not in the league yet"}
+            {summary.inLeagues ? `AI manager${position ? `, ${ordinal(position)} in your league` : ""}. Holds a league place until a real manager takes over.` : summary.difficulty ? `${AI_LEVELS[summary.difficulty].label} AI manager. ${AI_LEVELS[summary.difficulty].blurb}` : isMe ? "This is how other managers see you." : position ? `${ordinal(position)} in your league` : "Not in your league"}
           </p>
         </div>
       </header>
@@ -84,13 +85,11 @@ function Manager({ detail: { summary, players }, club }: { detail: SquadDetail; 
           {!isMe && (
             <Panel title="Play them">
               <div className="grid gap-2">
-                {toPlay.map((f) => (
-                  <button key={String(f.home)} className="btn" disabled={!canPlay} onClick={(e) => play(e, opponent, { league: true, home: f.home })}>Play league match {f.home ? "at home" : "away"}</button>
-                ))}
-                <button className={`btn ${toPlay.length ? "btn-quiet" : ""}`} disabled={!canPlay} onClick={(e) => play(e, opponent)}>Play friendly</button>
+                {toPlay.map((f) => <Link key={f.id} href={`/fixtures/${f.id}`} className="btn btn-quiet !justify-between"><TypeTag type={f.type} />Gameweek {f.gameweek}, {f.home ? "home" : "away"}</Link>)}
+                <button className="btn" disabled={!canPlay} onClick={(e) => play(e, opponent)}>Play friendly</button>
               </div>
               <p className="mt-3 text-sm text-dim">
-                {!mine?.readyToPlay ? "You need a full starting XI before you can play." : summary.ai ? "Matches against the AI don't earn points or move prices." : toPlay.length ? "League matches earn points. Friendlies don't." : "You've played both league matches against them."}
+                {!mine?.readyToPlay ? "You need a full starting XI before you can play." : "Friendlies don't earn points or move prices."}
               </p>
             </Panel>
           )}
