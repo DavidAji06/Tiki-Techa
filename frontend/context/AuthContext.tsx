@@ -21,11 +21,6 @@ interface AuthContextType {
    * logged out and sent to /login. The response is still returned so callers can stop what they were doing.
    */
   authFetch: (input: string, init?: RequestInit) => Promise<Response>;
-  /**
-   * The same, but never logs out. For endpoints the backend may not have yet: Spring Security answers
-   * an unknown path with 401 (its error page needs a login too), which must not end the session.
-   */
-  probe: (input: string) => Promise<Response>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -93,17 +88,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [token, router]
   );
 
-  const probe = useCallback(
-    async (input: string) => {
-      if (isDemoToken(token)) return (await import("@/lib/demo")).demoFetch(input);
-      return fetch(input, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    },
-    [token]
-  );
-
   return (
     <AuthContext.Provider
-      value={{ token, username: usernameFromToken(token), demo: isDemoToken(token), ready: stored !== undefined, sessionExpired, login, logout, authFetch, probe }}
+      value={{ token, username: usernameFromToken(token), demo: isDemoToken(token), ready: stored !== undefined, sessionExpired, login, logout, authFetch }}
     >
       {children}
     </AuthContext.Provider>

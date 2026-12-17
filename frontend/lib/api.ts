@@ -5,6 +5,12 @@ export function apiUrl(path: string): string {
   return `${API_URL}${path}`;
 }
 
+/** The backend's explanation of a failed request, or the fallback if it only sent Spring's JSON error page. */
+export async function errorText(res: Response, fallback: string): Promise<string> {
+  if (res.headers.get("Content-Type")?.includes("json")) return fallback;
+  return (await res.text()) || fallback;
+}
+
 /** Formats a price in millions, e.g. 7.5 -> "£7.5m". */
 export function formatPrice(value: number): string {
   return `£${Number(value).toFixed(1)}m`;

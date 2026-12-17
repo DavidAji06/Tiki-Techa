@@ -22,6 +22,8 @@ import com.tikitecha.backend.model.User;
 import com.tikitecha.backend.repository.TransactionRepository;
 import com.tikitecha.backend.repository.UserRepository;
 import com.tikitecha.backend.service.TransferService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/transfers")
@@ -46,7 +48,7 @@ public class TransferController {
     ) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         User user = userRepository.findByUsername(authentication.getName())
-                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
         Long userId = user.getId();
 
         ArrayList<Specification<Transaction>> filters = new ArrayList<>();
@@ -75,7 +77,7 @@ public class TransferController {
         String username = authentication.getName();
 
         User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
 
         try {
             transferService.buyPlayer(user.getId(), request.getPlayerId());
@@ -91,7 +93,7 @@ public class TransferController {
         String username = authentication.getName();
 
         User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
 
         try {
             transferService.sellPlayer(user.getId(), request.getPlayerId());

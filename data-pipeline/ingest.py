@@ -2,7 +2,7 @@ import os
 
 import requests
 import psycopg2
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from env import load_env, require
@@ -12,8 +12,11 @@ FPL_BASE_URL = "https://fantasy.premierleague.com/api"
 # keep in sync with MatchService.MIN_PRICE in the backend
 MIN_PRICE = Decimal("3.5")
 
+# without a timeout, one hung request would stop the daily refresh for good
+TIMEOUT_SECONDS = 30
+
 def fetch_bootstrap_data():
-    response = requests.get(f"{FPL_BASE_URL}/bootstrap-static/")
+    response = requests.get(f"{FPL_BASE_URL}/bootstrap-static/", timeout=TIMEOUT_SECONDS)
     response.raise_for_status()
     return response.json()
 
@@ -161,15 +164,37 @@ def upsert_fixtures(cursor, fixtures):
             (fixture_id, home_team_id, away_team_id, kickoff_time, gameweek)
         )
 
+def count_gameweeks_played(fixtures, at):
+    """Number of gameweeks that had kicked off by the given time."""
+    return len({
+        fixture["event"] for fixture in fixtures
+        if fixture.get("event") is not None and fixture.get("kickoff_time")
+        and datetime.fromisoformat(fixture["kickoff_time"]) < at
+    })
+
+def save_refresh(cursor, refreshed_at, gameweeks_played):
+    # one row (see DataRefresh in the backend): the gameweeks the players' season totals cover
+    cursor.execute(
+        """
+        INSERT INTO data_refresh (id, refreshed_at, gameweeks_played)
+        VALUES (1, %s, %s)
+        ON CONFLICT (id) DO UPDATE SET
+            refreshed_at = EXCLUDED.refreshed_at,
+            gameweeks_played = EXCLUDED.gameweeks_played
+        """,
+        (refreshed_at, gameweeks_played)
+    )
+
 def main():
     load_env()
     print("Fetching bootstrap data (teams + players)...")
     bootstrap = fetch_bootstrap_data()
+    fetched_at = datetime.now(timezone.utc)
     teams = bootstrap["teams"]
     players = bootstrap["elements"]  # FPL calls players "elements"
 
     print("Fetching fixtures...")
-    fixtures_response = requests.get(f"{FPL_BASE_URL}/fixtures/")
+    fixtures_response = requests.get(f"{FPL_BASE_URL}/fixtures/", timeout=TIMEOUT_SECONDS)
     fixtures_response.raise_for_status()
     fixtures = fixtures_response.json()
 
@@ -191,6 +216,10 @@ def main():
 
             print(f"Upserting {len(fixtures)} fixtures...")
             upsert_fixtures(cursor, fixtures)
+
+            gameweeks_played = count_gameweeks_played(fixtures, fetched_at)
+            save_refresh(cursor, fetched_at, gameweeks_played)
+            print(f"Player stats cover {gameweeks_played} gameweeks")
 
         conn.commit()
         print("Done — all data committed.")

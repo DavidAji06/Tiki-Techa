@@ -8,7 +8,7 @@ import { EmptyState, Page, PageHeader, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { Club } from "@/context/ClubContext";
 import { AI_LEVELS } from "@/lib/ai";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, errorText } from "@/lib/api";
 import { startingXIProblem } from "@/lib/positions";
 import { BenchmarkResult } from "@/types/match";
 import { AiLevel } from "@/types/squad";
@@ -43,7 +43,7 @@ function Scout({ club }: { club: Club }) {
     setError(null);
     try {
       const res = await authFetch(apiUrl(`/api/matches/vs-ai/benchmark?aiSquadId=${ai!.id}&runs=${runs}`));
-      if (!res.ok) throw new Error((await res.text()) || "The test matches couldn't be played.");
+      if (!res.ok) throw new Error(await errorText(res, "The test matches couldn't be played."));
       setResult({ ...(await res.json()), level: ai!.difficulty! });
     } catch (err) {
       setError(err instanceof TypeError ? "The game server isn't answering. Try again in a moment." : (err as Error).message);

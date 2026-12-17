@@ -33,9 +33,20 @@ services:
   valuation:
     build: ./data-pipeline
     restart: unless-stopped
-    environment: # used by ingest.py, which runs from this same image
+
+  # loads players and fixtures on startup, then refreshes them daily. A failed run (FPL is down, or the
+  # backend hasn't created the tables yet) changes nothing and is tried again after five minutes
+  ingest:
+    build: ./data-pipeline
+    restart: unless-stopped
+    init: true # so stopping the container ends the loop straight away
+    command: ["sh", "-c", "while true; do if python ingest.py; then sleep 86400; else sleep 300; fi; done"]
+    environment:
       DB_HOST: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+      backend: { condition: service_started }
 
   postgres:
     image: postgres:15-alpine

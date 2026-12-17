@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Crest from "@/components/Crest";
 import { useAuth } from "@/context/AuthContext";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, errorText } from "@/lib/api";
 
 export default function RegisterPage() {
   const [username, setUsername] = useState("");
@@ -28,8 +28,7 @@ export default function RegisterPage() {
       });
 
       if (!response.ok) {
-        const message = await response.text();
-        throw new Error(message || "Registration failed");
+        throw new Error(await errorText(response, "Registration failed"));
       }
 
       // log straight in, so the user lands on their squad instead of a second form

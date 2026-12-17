@@ -9,7 +9,7 @@ import { useMomentum } from "@/components/fx/useMomentum";
 import { Change, EmptyState, Figures, Page, PageHeader, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
-import { apiUrl, formatPrice } from "@/lib/api";
+import { apiUrl, errorText, formatPrice } from "@/lib/api";
 import { SQUAD_SIZE, bestXI, formation, getPositionLabel, startingXIProblem, withinXILimits } from "@/lib/positions";
 
 export default function SquadPage() {
@@ -61,8 +61,7 @@ function SquadBoard({ club }: { club: Club }) {
     setMessage(null);
     try {
       const res = await authFetch(apiUrl(path), { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const reply = await res.text();
-      if (!res.ok) return setMessage({ text: reply || "That didn't work. Try again.", bad: true });
+      if (!res.ok) return setMessage({ text: await errorText(res, "That didn't work. Try again."), bad: true });
       setSelected(null);
       setSelling(false);
       // a sale keeps unsaved lineup edits, minus the player who left

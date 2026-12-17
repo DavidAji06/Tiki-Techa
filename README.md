@@ -91,11 +91,11 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Users play every other user twice, once at home and once away: 3 points for a win, 1 for a draw, then goal difference and goals scored. Extra matches are friendlies
 - Standings are worked out from the recorded matches (`LeagueTable`), so there is no stored total that could drift
 - Each pairing can only be played once per ground, guaranteed by a database unique constraint (`matches.league_key`) even if both managers press play at the same moment
-- Anyone's squad can be viewed before playing them (`GET /api/squads/{id}`), without their budget or what they paid
+- Anyone's squad can be viewed before playing them (`GET /api/squads/{id}`). Budgets aren't secret: match and fixture responses include both squads' remaining budget
 
 **Valuation Model**
 - A Linear Regression model trained on real per-gameweek player histories pulled from FPL's own historical API (`element-summary/{id}/`), predicting a player's **next-gameweek points** from their season-to-date form: per-gameweek averages of minutes, points, goals, assists and clean sheets
-- **Training and serving share one feature module** (`data-pipeline/features.py`). In training, features come from cumulative sums over each player's gameweek history; when serving, the backend sends the season totals from the database plus the number of gameweeks played, and the service builds the identical per-gameweek averages. This rules out train/serve skew (an earlier version trained on single-gameweek stats but was served season totals, so predictions were far out of range)
+- **Training and serving share one feature module** (`data-pipeline/features.py`). In training, features come from cumulative sums over each player's gameweek history; when serving, the backend sends the season totals from the database plus the number of gameweeks they cover (saved by `ingest.py` together with the totals, so old data never drags predictions down), and the service builds the identical per-gameweek averages. This rules out train/serve skew (an earlier version trained on single-gameweek stats but was served season totals, so predictions were far out of range)
 - Honestly evaluated against a baseline (always predicting the training mean) on a **time-based split** — trained on earlier gameweeks, tested on later ones, so no future data leaks into training: model MAE 1.24 vs. baseline 1.79 points (~31% better)
 - Served live from a separate FastAPI microservice (`data-pipeline/valuation_service.py`), called by the Spring Boot backend once per simulated match with a single batched request for every starter. The call is made before the match's database transaction opens, so a slow or unavailable service never holds a connection or row locks; if it is down the match is still played, just without price changes
 - Drives an in-game price mechanic: a starter's price rises 0.1 when predicted to score ≥ 4.0 points, falls 0.1 below 3.0, and holds in between, plus a 0.1 bump for actually scoring in that match — a deliberately more dynamic, more frequent pricing model than real FPL's
@@ -149,6 +149,7 @@ cd data-pipeline
 source venv/Scripts/activate
 python ingest.py
 ```
+Locally nothing refreshes the data for you: run this again after each gameweek.
 
 **5. Start the frontend**
 ```bash
@@ -165,9 +166,10 @@ Visit `http://localhost:3000/players`.
 ```bash
 cp .env.example .env   # set POSTGRES_PASSWORD, JWT_SECRET and DOMAIN
 docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml run --rm valuation python ingest.py   # load the players
 ```
 The site and API share one address, so `NEXT_PUBLIC_API_URL` is built empty and the browser calls `/api` directly.
+
+The `ingest` service loads the players a few minutes after the first start and refreshes them every day. To refresh by hand: `docker compose -f docker-compose.prod.yml run --rm ingest python ingest.py`.
 
 ## API Overview
 

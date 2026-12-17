@@ -3,7 +3,6 @@ package com.tikitecha.backend.service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -23,6 +22,7 @@ import org.springframework.web.client.RestClientException;
 
 import com.tikitecha.backend.client.ValuationClient;
 import com.tikitecha.backend.model.AiDifficulty;
+import com.tikitecha.backend.model.DataRefresh;
 import com.tikitecha.backend.model.Match;
 import com.tikitecha.backend.model.MatchEvent;
 import com.tikitecha.backend.model.MatchEventType;
@@ -30,7 +30,7 @@ import com.tikitecha.backend.model.Player;
 import com.tikitecha.backend.model.PriceChange;
 import com.tikitecha.backend.model.Squad;
 import com.tikitecha.backend.model.SquadPlayer;
-import com.tikitecha.backend.repository.FixtureRepository;
+import com.tikitecha.backend.repository.DataRefreshRepository;
 import com.tikitecha.backend.repository.MatchEventRepository;
 import com.tikitecha.backend.repository.MatchRepository;
 import com.tikitecha.backend.repository.PlayerRepository;
@@ -55,7 +55,7 @@ public class MatchService {
     private record SimulatedScore(int homeGoals, int awayGoals) {}
     private final PlayerRepository playerRepository;
     private final ValuationClient valuationClient;
-    private final FixtureRepository fixtureRepository;
+    private final DataRefreshRepository dataRefreshRepository;
     private final PriceChangeRepository priceChangeRepository;
     private final TransactionTemplate transactionTemplate;
 
@@ -87,7 +87,7 @@ public class MatchService {
             SquadRepository squadRepository,
             PlayerRepository playerRepository,
             ValuationClient valuationClient,
-            FixtureRepository fixtureRepository,
+            DataRefreshRepository dataRefreshRepository,
             PriceChangeRepository priceChangeRepository,
             PlatformTransactionManager transactionManager
     ) {
@@ -97,7 +97,7 @@ public class MatchService {
         this.squadRepository = squadRepository;
         this.playerRepository = playerRepository;
         this.valuationClient = valuationClient;
-        this.fixtureRepository = fixtureRepository;
+        this.dataRefreshRepository = dataRefreshRepository;
         this.priceChangeRepository = priceChangeRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -411,13 +411,17 @@ public class MatchService {
 
     /**
      * Returns predicted next-gameweek points for every starter in the match, or null if prices
-     * should not move this match (no real gameweeks played yet, or the valuation service is down).
+     * should not move this match (no real gameweeks in the player stats yet, or the valuation service is down).
      * The match itself is still played either way.
      */
     private Map<Integer, Double> fetchPredictions(List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters) {
-        long gameweeksPlayed = fixtureRepository.countGameweeksStartedBefore(OffsetDateTime.now());
+        // the gameweeks the stored totals cover, not today's count: dividing old totals by a newer count
+        // would make every player look worse each week the data isn't refreshed
+        int gameweeksPlayed = dataRefreshRepository.findById(DataRefresh.ID)
+                .map(DataRefresh::getGameweeksPlayed)
+                .orElse(0);
         if (gameweeksPlayed == 0) {
-            log.info("No real-world gameweeks played yet; skipping price updates");
+            log.info("Player stats cover no gameweeks yet (or ingest.py hasn't run); skipping price updates");
             return null;
         }
 

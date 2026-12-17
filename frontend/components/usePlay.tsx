@@ -6,7 +6,7 @@ import Crest from "@/components/Crest";
 import { useReveal } from "@/components/fx/Reveal";
 import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, errorText } from "@/lib/api";
 import { saveBefore } from "@/lib/match";
 import { clickPoint } from "@/lib/theme";
 import { Match } from "@/types/match";
@@ -43,7 +43,7 @@ export function usePlay(club: Club) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ opponentSquadId: opponent.squadId, league: Boolean(options.league), home }),
         });
-        if (!res.ok) throw new Error((await res.text()) || "The match couldn't be played. Try again.");
+        if (!res.ok) throw new Error(await errorText(res, "The match couldn't be played. Try again."));
         const match = (await res.json()) as Match;
         saveBefore(match.id, {
           prices: Object.fromEntries(club.players.filter((p) => p.starting).map((p) => [p.player.id, Number(p.player.nowCost)])),

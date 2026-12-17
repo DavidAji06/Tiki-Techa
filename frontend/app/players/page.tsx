@@ -7,7 +7,7 @@ import CylinderCarousel from "@/components/fx/CylinderCarousel";
 import { Change, EmptyState, Figures, Page, PageHeader, Panel, Skeleton } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useClub } from "@/context/ClubContext";
-import { apiUrl, formatPrice } from "@/lib/api";
+import { apiUrl, errorText, formatPrice } from "@/lib/api";
 import { MAX_PER_TEAM, POSITION_IDS, SQUAD_LIMITS, SQUAD_SIZE, countByPosition, getPositionLabel } from "@/lib/positions";
 import { Player } from "@/types/player";
 
@@ -86,8 +86,7 @@ export default function MarketPage() {
     setMessage(null);
     try {
       const res = await authFetch(apiUrl("/api/transfers/buy"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ playerId: p.id }) });
-      const reply = await res.text();
-      if (!res.ok) return setMessage({ text: reply || "The signing didn't go through. Try again.", bad: true });
+      if (!res.ok) return setMessage({ text: await errorText(res, "The signing didn't go through. Try again."), bad: true });
       await reload();
       setMessage({ text: `${p.name} signed for ${formatPrice(p.nowCost)}. He's on your bench.` });
     } catch {

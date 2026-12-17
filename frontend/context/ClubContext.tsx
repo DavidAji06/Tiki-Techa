@@ -34,7 +34,7 @@ async function optional<T>(fetcher: Fetcher, path: string): Promise<T | null> {
   }
 }
 
-async function load(fetcher: Fetcher, probe: (input: string) => Promise<Response>): Promise<State> {
+async function load(fetcher: Fetcher): Promise<State> {
   try {
     const res = await fetcher(apiUrl("/api/squads/me"));
     if (res.status === 404) return { status: "noSquad" };
@@ -44,9 +44,9 @@ async function load(fetcher: Fetcher, probe: (input: string) => Promise<Response
     const [squads, matches, table, fixtures, movements] = await Promise.all([
       optional<SquadSummary[]>(fetcher, "/api/squads"),
       optional<Match[]>(fetcher, "/api/matches/me"),
-      optional<LeagueRow[]>(probe, "/api/league/table"),
-      optional<LeagueFixture[]>(probe, "/api/league/fixtures"),
-      optional<PriceMovement[]>(probe, "/api/players/price-movements?days=7"),
+      optional<LeagueRow[]>(fetcher, "/api/league/table"),
+      optional<LeagueFixture[]>(fetcher, "/api/league/fixtures"),
+      optional<PriceMovement[]>(fetcher, "/api/players/price-movements?days=7"),
     ]);
     return {
       status: "ready",
@@ -68,26 +68,26 @@ const ClubContext = createContext<{ state: State; reload: () => Promise<State> }
 
 /** Everything about the logged-in manager's club, loaded once and shared by every page. */
 export function ClubProvider({ children }: { children: ReactNode }) {
-  const { token, ready, authFetch, probe } = useAuth();
+  const { token, ready, authFetch } = useAuth();
   // remembers which token the data belongs to, so a previous user's club is never shown
   const [loaded, setLoaded] = useState<{ token: string; state: State } | null>(null);
 
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    load(authFetch, probe).then((state) => {
+    load(authFetch).then((state) => {
       if (!cancelled) setLoaded({ token, state });
     });
     return () => {
       cancelled = true;
     };
-  }, [token, authFetch, probe]);
+  }, [token, authFetch]);
 
   const reload = useCallback(async () => {
-    const state = await load(authFetch, probe);
+    const state = await load(authFetch);
     if (token) setLoaded({ token, state });
     return state;
-  }, [token, authFetch, probe]);
+  }, [token, authFetch]);
 
   const state = useMemo<State>(() => {
     if (!ready) return { status: "loading" };

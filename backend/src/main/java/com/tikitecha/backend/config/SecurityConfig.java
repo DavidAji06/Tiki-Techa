@@ -18,6 +18,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.tikitecha.backend.security.JwtAuthFilter;
 
+import jakarta.servlet.DispatcherType;
+
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
@@ -50,6 +52,9 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // errors are forwarded to /error, where the JWT filter doesn't run; without this every
+                // 400, 404 and 500 would turn into a 401 and log the user out
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // the player market is public so visitors can browse it before registering;
                 // everything else, match results included, requires login
                 .requestMatchers("/api/auth/**", "/api/health", "/api/players/**").permitAll()

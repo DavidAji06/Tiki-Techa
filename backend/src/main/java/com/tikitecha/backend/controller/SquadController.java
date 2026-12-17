@@ -31,6 +31,8 @@ import com.tikitecha.backend.service.AiManagerService;
 import com.tikitecha.backend.service.LineupRules;
 import com.tikitecha.backend.service.MatchService;
 import com.tikitecha.backend.service.TransferService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/squads")
@@ -65,7 +67,7 @@ public class SquadController {
         String username = authentication.getName();
 
         User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
 
         if (squadRepository.findSquadByUserId(user.getId()).isPresent()) {
             return ResponseEntity.status(409).body("Squad already exists for this user");
@@ -123,7 +125,7 @@ public class SquadController {
         String username = authentication.getName();
 
         User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
 
         Squad squad = squadRepository.findSquadByUserId(user.getId())
                 .orElse(null);
@@ -147,7 +149,7 @@ public class SquadController {
         String username = authentication.getName();
 
         User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
 
         try {
             transferService.setLineup(user.getId(), request.getStartingPlayerIds());
