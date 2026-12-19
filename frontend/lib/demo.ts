@@ -2,8 +2,9 @@
  * The demo club: an in-browser stand-in for the backend, used only with DEMO_TOKEN. It answers the
  * same paths with the same shapes, and its match engine and AI squads are simplified copies of
  * MatchService, SeasonService and AiSquadBuilder. Players are invented; only club names are real. Time stands
- * still here: POST /api/demo/skip plays the league matches that are due next, or with ?league= the next
- * evening of a private league.
+ * still here: POST /api/demo/skip plays the league matches that are due next, with ?league= the next
+ * evening of a private league, with ?to=end the rest of the season and with ?to=playoff the play-off's next evening.
+ * The other two sides exist only as their champions and their averages.
  */
 import { formOf } from "@/lib/form";
 import { byStanding } from "@/lib/league";
@@ -14,6 +15,7 @@ import { FixturePreview, League, LeagueFixture, LeagueRow, LeagueSettings, NextG
 import { HeadToHead, Match, MatchEvent, MatchType, Performance, Plan } from "@/types/match";
 import { Player, PlayerGameweek } from "@/types/player";
 import { Colours } from "@/lib/colours";
+import { Honour, PlayOff, SeasonReview, Seasons, SideStanding } from "@/types/season";
 import { AiLevel, SquadSummary } from "@/types/squad";
 import { Transaction } from "@/types/transaction";
 
@@ -30,9 +32,12 @@ const RIVALS = ["route1_rob", "halfspace_hana", "gegen_gary", "parkthebus", "fal
 const LEAGUE_AIS = ["Ada Ashcombe", "Alby Jessop", "Bea Stanmoor", "Cleo Coldwell", "Dex Merrow", "Edie Wexcombe", "Finn Garside", "Greta Oakhurst", "Ivo Tarrant", "Nell Kettering", "Otis Pennick", "Wren Hollins"];
 const MY_ID = 1;
 const PLACES = 20;
-const FIRST_GAMEWEEK = 11;
-const LAST_GAMEWEEK = 29;
-const START_AT = 16; // the gameweek the demo opens on
+const FIRST_GAMEWEEK = 20;
+const LAST_GAMEWEEK = 38;
+const START_AT = 25; // the gameweek the demo opens on
+const SEASON = 2; // the first one is over: only its titles are left
+// the champions of the other two sides, who live only in the rivalry and the play-off
+const OTHER_CHAMPIONS = [40, 41];
 // level, squad quality and how much it gains from exploiting a weaker side, as in AiDifficulty
 const AIS: [AiLevel, string, number, number][] = [["EASY", "ai_sunday_league", 0.45, 1], ["MEDIUM", "ai_mid_table", 0.7, 1.08], ["HARD", "ai_title_contender", 0.88, 1.15], ["EXPERT", "ai_invincibles", 1, 1.2]];
 
@@ -48,7 +53,7 @@ const tenth = (n: number) => Math.round(n * 10) / 10;
 
 interface DemoSquad { id: number; username: string; difficulty: AiLevel | null; inLeagues: boolean; budget: number; players: { id: number; bought: number; starting: boolean; captain: boolean }[] }
 /** league is a private league's id and season which of its seasons; kickoff is set if it plays every evening. All are missing for the colour league. */
-interface DemoFixture { league?: number; season?: number; kickoff?: string; id: number; gameweek: number; type: MatchType; home: number; away: number; homePlan: Plan; awayPlan: Plan; locked: boolean; matchId: number | null }
+interface DemoFixture { league?: number; season?: number; kickoff?: string; /** the season whose play-off it is in */ playOff?: number; id: number; gameweek: number; type: MatchType; home: number; away: number; homePlan: Plan; awayPlan: Plan; locked: boolean; matchId: number | null }
 interface DemoLeague extends LeagueSettings { id: number; code: string; owner: number; members: number[]; season: { number: number; finished: boolean; places: number[] } | null; champions: { season: number; squadId: number }[]; /** a league the visitor can find by its code */ hidden: boolean }
 type Lineup = { id: number; captain: boolean }[];
 interface State {
@@ -70,6 +75,10 @@ interface State {
   /** how far prices have moved in the latest round of league matches */
   moved: Record<number, number>;
   transactions: Transaction[];
+  /** titles won: the side is worked out when asked, as the visitor can change sides */
+  honours: { season: number; squadId: number; playOff: boolean }[];
+  /** set once the season is over; places are seeded */
+  playOff: { season: number; places: number[]; champion: number | null } | null;
   nextId: number;
 }
 
@@ -140,7 +149,7 @@ function makeSquad(id: number, username: string, difficulty: AiLevel | null, qua
 
 const startersOf = (q: DemoSquad): Lineup => q.players.filter((p) => p.starting).map((p) => ({ id: p.id, captain: p.captain }));
 
-interface Setup { by: number | null; at: Date; prices: boolean; league?: { id?: number; type: MatchType; gameweek: number | null; plans: [Plan, Plan]; lineups: [Lineup, Lineup] } }
+interface Setup { by: number | null; at: Date; prices: boolean; playOff?: number; league?: { id?: number; type: MatchType; gameweek: number | null; plans: [Plan, Plan]; lineups: [Lineup, Lineup] } }
 
 /** One side of a league match: what it is judged on, before any game plan. */
 function leagueStrength(s: State, squad: DemoSquad, lineup: Lineup, type: MatchType, gameweek: number, league?: number) {
@@ -190,6 +199,9 @@ function simulate(s: State, home: DemoSquad, away: DemoSquad, opts: Setup, rand:
     type: league?.type ?? null,
     gameweek: league?.gameweek ?? null,
     privateLeagueId: league?.id ?? null,
+    playOff: opts.playOff ?? null,
+    homePoints: league?.type === "GAMEWEEK" ? xi(home).reduce((n, p) => n + week(p, league.gameweek!).points, 0) : null,
+    awayPoints: league?.type === "GAMEWEEK" ? xi(away).reduce((n, p) => n + week(p, league.gameweek!).points, 0) : null,
     homeAttack: league ? h.attack : null, homeDefense: league ? h.defence : null, homePlan: league?.plans[0] ?? null,
     awayAttack: league ? a.attack : null, awayDefense: league ? a.defence : null, awayPlan: league?.plans[1] ?? null,
   };
@@ -244,7 +256,7 @@ function clubForm(s: State, squad: DemoSquad, league?: number): Record<number, n
   if (squad.difficulty) return {};
   const ratings = new Map<number, number[]>();
   for (const m of [...s.matches].reverse()) {
-    if (!m.type || m.privateLeagueId !== (league ?? null) || (m.homeSquad.id !== squad.id && m.awaySquad.id !== squad.id)) continue;
+    if (!m.type || m.playOff || m.privateLeagueId !== (league ?? null) || (m.homeSquad.id !== squad.id && m.awaySquad.id !== squad.id)) continue;
     for (const p of s.performances[m.id]) {
       if (p.homeSide !== (m.homeSquad.id === squad.id)) continue;
       const his = ratings.get(p.id) ?? [];
@@ -347,6 +359,117 @@ function advance(s: State, at: Date, prices: boolean, rand: () => number) {
   }
   if (type === "GAMEWEEK") s.gameweek++;
   finishLeagues(s);
+  if (s.gameweek > LAST_GAMEWEEK && !s.playOff) crown(s);
+}
+
+const colourPlaces = (s: State) => s.squads.slice(0, PLACES).map((q) => q.id);
+const colourFixtures = (s: State) => s.fixtures.filter((f) => !f.league && !f.playOff);
+/** As on the server: the best real manager. */
+const championOf = (rows: LeagueRow[]) => rows.find((r) => !r.ai) ?? rows[0];
+/** The other sides' champions' records, made up to keep pace with the visitor's league. */
+const otherRecord = (id: number, played: number) => ({ played, points: Math.round(played * (id === OTHER_CHAMPIONS[0] ? 2.15 : 1.95)) });
+
+/** The end of the season: the visitor's side crowns its champion, and the three champions meet over three evenings. */
+function crown(s: State) {
+  const rows = standings(s, colourPlaces(s), colourFixtures(s));
+  const champion = championOf(rows);
+  const points = new Map([[champion.squadId, champion.points], ...OTHER_CHAMPIONS.map((id) => [id, otherRecord(id, champion.played).points] as [number, number])]);
+  const places = [...points.keys()].sort((a, b) => points.get(b)! - points.get(a)!);
+  s.honours.unshift(...[champion.squadId, ...OTHER_CHAMPIONS].map((squadId) => ({ season: SEASON, squadId, playOff: false })));
+  s.playOff = { season: SEASON, places, champion: null };
+  const first = nextEvening();
+  first.setDate(first.getDate() + 1);
+  for (let n = 0; n < 3; n++) {
+    const evening = new Date(first);
+    evening.setDate(evening.getDate() + n);
+    for (const [home, away] of round(n, 3)) {
+      s.fixtures.push({ playOff: SEASON, id: s.nextId++, gameweek: n + 1, type: "SEASON", kickoff: evening.toISOString(), home: places[home], away: places[away], homePlan: "BALANCED", awayPlan: "BALANCED", locked: false, matchId: null });
+    }
+  }
+}
+
+/** The play-off's next evening. */
+function playPlayOff(s: State, at: Date, rand: () => number) {
+  const left = s.fixtures.filter((f) => f.playOff && f.matchId === null);
+  if (!s.playOff || !left.length) return;
+  for (const f of left.filter((x) => x.gameweek === left[0].gameweek)) {
+    const [home, away] = [f.home, f.away].map((id) => s.squads.find((q) => q.id === id)!);
+    lock(f, rand);
+    f.matchId = simulate(s, home, away, { by: null, at, prices: false, playOff: s.playOff.season, league: { type: "SEASON", gameweek: null, plans: [f.homePlan, f.awayPlan], lineups: [lockedXI(s, home), lockedXI(s, away)] } }, rand).id;
+  }
+  if (s.fixtures.every((f) => !f.playOff || f.matchId !== null)) {
+    s.playOff.champion = table(s, s.playOff.places, s.fixtures.filter((f) => f.playOff))[0].squadId;
+    s.honours.unshift({ season: s.playOff.season, squadId: s.playOff.champion, playOff: true });
+  }
+}
+
+/** The two sides the visitor isn't on. */
+const otherSides = (s: State) => (["TEMPO", "RIOT", "BASTION"] as Colours[]).filter((c) => c !== s.colours);
+const sideOfSquad = (s: State, id: number): Colours => (id === OTHER_CHAMPIONS[0] ? otherSides(s)[0] : id === OTHER_CHAMPIONS[1] ? otherSides(s)[1] : s.colours);
+
+/** Averages from the visitor's league, made-up ones for the other sides, compared as RivalryService does. */
+function sides(s: State, played: Map<number, number[]>, managers: number): SideStanding[] {
+  const byGameweek = new Map<Colours, Map<number, number>>([[s.colours, new Map([...played].map(([g, p]) => [g, mean(p)]))]]);
+  otherSides(s).forEach((c, i) => byGameweek.set(c, new Map([...played].map(([g, p]) => [g, Math.round(mean(p) * (0.86 + rng(g * 31 + i * 7)() * 0.3 - i * 0.03) * 10) / 10]))));
+  const won = new Map<Colours, number>();
+  for (const g of played.keys()) {
+    const best = Math.max(...[...byGameweek.values()].map((m) => m.get(g)!));
+    const top = [...byGameweek].filter(([, m]) => m.get(g) === best);
+    if (top.length === 1) won.set(top[0][0], (won.get(top[0][0]) ?? 0) + 1);
+  }
+  const last = Math.max(0, ...played.keys());
+  return [...byGameweek].map(([colours, m], i): SideStanding => ({
+    colours, managers: [managers, 11, 6][i], ai: false, average: m.size ? Math.round(mean([...m.values()]) * 10) / 10 : null,
+    lastGameweek: m.size ? m.get(last)! : null, gameweeksWon: won.get(colours) ?? 0, gameweeks: m.size,
+  })).sort((a, b) => (b.average ?? -1) - (a.average ?? -1));
+}
+
+/** GET /api/seasons */
+function seasonsInfo(s: State): Seasons {
+  const squad = (id: number) => s.squads.find((q) => q.id === id)!;
+  const honours: Honour[] = s.honours.map((h) => ({ season: h.season, colours: h.playOff ? null : sideOfSquad(s, h.squadId), squadId: h.squadId, username: squad(h.squadId).username, ai: false }));
+  const played = new Map<number, number[]>();
+  const real = new Set<number>();
+  for (const m of s.matches) {
+    if (m.type !== "GAMEWEEK" || m.privateLeagueId || m.homePoints === null) continue;
+    for (const [side, points] of [[m.homeSquad.id, m.homePoints], [m.awaySquad.id, m.awayPoints!]] as const) {
+      if (squad(side).difficulty) continue;
+      real.add(side);
+      played.set(m.gameweek!, [...(played.get(m.gameweek!) ?? []), points]);
+    }
+  }
+  const over = s.gameweek > LAST_GAMEWEEK;
+  const leader = championOf(standings(s, colourPlaces(s), colourFixtures(s)));
+  const current: SeasonReview = {
+    number: SEASON, firstGameweek: FIRST_GAMEWEEK, lastGameweek: LAST_GAMEWEEK, finished: over, sides: sides(s, played, real.size),
+    champions: [{ colours: s.colours, squadId: leader.squadId, username: leader.username, ai: leader.ai, points: leader.points, played: leader.played, decided: over },
+      ...OTHER_CHAMPIONS.map((id) => ({ colours: sideOfSquad(s, id), squadId: id, username: squad(id).username, ai: false, ...otherRecord(id, leader.played), decided: over }))],
+    playOff: s.playOff && playOffInfo(s),
+  };
+  // the first season is long over: its averages and play-off are made up
+  const first = honours.filter((h) => h.season === 1 && h.colours);
+  const row = (h: Honour, points: number, gf: number, ga: number, form: string): LeagueRow => ({ squadId: h.squadId, username: h.username, ai: false, played: 2, won: form.split("W").length - 1, drawn: form.split("D").length - 1, lost: form.split("L").length - 1, goalsFor: gf, goalsAgainst: ga, points, form, previousPosition: 0 });
+  const previous: SeasonReview = {
+    number: 1, firstGameweek: 1, lastGameweek: 19, finished: true,
+    sides: [{ colours: otherSides(s)[0], managers: 9, ai: false, average: 47.2, lastGameweek: 51.6, gameweeksWon: 9, gameweeks: 19 },
+      { colours: s.colours, managers: 7, ai: false, average: 45.8, lastGameweek: 39.1, gameweeksWon: 6, gameweeks: 19 },
+      { colours: otherSides(s)[1], managers: 5, ai: false, average: 44.9, lastGameweek: 47.0, gameweeksWon: 4, gameweeks: 19 }],
+    champions: first.map((h, i) => ({ colours: h.colours!, squadId: h.squadId, username: h.username, ai: false, points: [79, 82, 71][i], played: 38, decided: true })),
+    playOff: { finished: true, championSquadId: OTHER_CHAMPIONS[0], fixtures: [], mine: [],
+      table: [row(first[1], 6, 5, 2, "WW"), row(first[0], 3, 4, 4, "LW"), row(first[2], 0, 2, 5, "LL")] },
+  };
+  return { seasons: [current, previous], honours };
+}
+
+function playOffInfo(s: State): PlayOff {
+  const squad = (id: number) => s.squads.find((q) => q.id === id)!;
+  const fixtures = s.fixtures.filter((f) => f.playOff);
+  return {
+    finished: s.playOff!.champion !== null, championSquadId: s.playOff!.champion,
+    table: standings(s, s.playOff!.places, fixtures),
+    fixtures: fixtures.map((f) => ({ id: f.id, matchday: f.gameweek, kickoff: f.kickoff!, homeSquadId: f.home, homeUsername: squad(f.home).username, awaySquadId: f.away, awayUsername: squad(f.away).username, locked: f.locked, match: s.matches.find((m) => m.id === f.matchId) ?? null })),
+    mine: fixtures.filter((f) => f.home === MY_ID || f.away === MY_ID).map((f) => fixtureInfo(s, f)),
+  };
 }
 
 function create(): State {
@@ -360,12 +483,15 @@ function create(): State {
       return makeSquad(20 + i, name, quality < 0.6 ? "EASY" : quality < 0.75 ? "MEDIUM" : quality < 0.9 ? "HARD" : "EXPERT", quality, players, rand, 2);
     }),
     ...AIS.map(([level, name, quality], i) => makeSquad(90 + i, name, level, quality, players, rand)),
+    makeSquad(OTHER_CHAMPIONS[0], "longball_lena", null, 0.8, players, rand, 3),
+    makeSquad(OTHER_CHAMPIONS[1], "lowblock_luis", null, 0.75, players, rand, 3),
   ];
   const now = Date.now();
   const saturday = new Date(now);
   saturday.setDate(saturday.getDate() + ((6 - saturday.getDay() + 7) % 7 || 7));
   saturday.setHours(12, 30, 0, 0);
-  const s: State = { colours: "TEMPO", gameweek: FIRST_GAMEWEEK, startsAt: saturday.toISOString(), fixtures: [], leagues: [], lineups: {}, players, squads, matches: [], events: {}, performances: {}, movements: {}, moved: {}, transactions: [], nextId: 1 };
+  const s: State = { colours: "TEMPO", gameweek: FIRST_GAMEWEEK, startsAt: saturday.toISOString(), fixtures: [], leagues: [], lineups: {}, players, squads, matches: [], events: {}, performances: {}, movements: {}, moved: {}, transactions: [], nextId: 1,
+    honours: [{ season: 1, squadId: OTHER_CHAMPIONS[0], playOff: true }, { season: 1, squadId: 5, playOff: false }, { season: 1, squadId: OTHER_CHAMPIONS[0], playOff: false }, { season: 1, squadId: OTHER_CHAMPIONS[1], playOff: false }], playOff: null };
   const places = squads.slice(0, PLACES).map((q) => q.id).sort(() => rand() - 0.5);
   for (let n = 0; n < 2 * (PLACES - 1); n++) {
     for (const [home, away] of round(n, PLACES)) {
@@ -396,7 +522,7 @@ function create(): State {
   return s;
 }
 
-const KEY = "demo-club-v6";
+const KEY = "demo-club-v7";
 let state: State | null = null;
 function current(): State {
   if (state) return state;
@@ -492,7 +618,7 @@ const recentWeeks = (s: State, p: Player) => [5, 4, 3, 2, 1].map((ago) => week(p
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 /** Everyone in your league wears your colours. */
-const sideOf = (s: State, q: DemoSquad): Colours | null => (q.difficulty && !q.inLeagues ? null : s.colours);
+const sideOf = (s: State, q: DemoSquad): Colours | null => (q.difficulty && !q.inLeagues ? null : sideOfSquad(s, q.id));
 
 const text = (body: string, status = 200) => new Response(body, { status });
 
@@ -570,7 +696,12 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
   if (init.method === "POST" || init.method === "PATCH") {
     if (path === "/api/demo/skip") {
       const evening = s.leagues.find((l) => l.id === Number(url.searchParams.get("league")));
-      if (evening) {
+      const to = url.searchParams.get("to");
+      if (to === "end") {
+        for (let i = 0; i < 80 && s.gameweek <= LAST_GAMEWEEK; i++) advance(s, new Date(), true, Math.random);
+      } else if (to === "playoff") {
+        playPlayOff(s, new Date(), Math.random);
+      } else if (evening) {
         if (evening.season && !evening.season.finished) playEvening(s, evening, new Date(), Math.random);
       } else if (s.fixtures.some((f) => !f.kickoff && f.matchId === null)) advance(s, new Date(), true, Math.random);
       persist();
@@ -624,6 +755,8 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
   if (path === "/api/players") return json(s.players);
   if (path === "/api/players/form") return json(s.players.map((p) => formOf(p.id, recentWeeks(s, p))));
   if (path === "/api/players/gameweeks") return json((url.searchParams.get("ids") ?? "").split(",").flatMap((id) => recentWeeks(s, player(Number(id))!)));
+  if (path === "/api/seasons") return json(seasonsInfo(s));
+  if (path === "/api/fixtures/next-gameweek" && s.gameweek > LAST_GAMEWEEK) return text("The season is over", 404);
   if (path === "/api/fixtures/next-gameweek") return json({ gameweek: s.gameweek, kickoff: dates(s, s.gameweek).deadline } satisfies NextGameweek);
   if (path === "/api/players/price-movements") return json(Object.entries(s.movements).filter(([, d]) => d !== 0).map(([id, delta]) => ({ playerId: Number(id), delta })));
   const summary = (q: DemoSquad): SquadSummary => {
@@ -640,13 +773,19 @@ export async function demoFetch(input: string, init: RequestInit = {}): Promise<
   if (path === "/api/transfers") return json(s.transactions);
   if (path === "/api/matches/me") return json(s.matches.filter((m) => m.homeSquad.id === MY_ID || m.awaySquad.id === MY_ID).sort((a, b) => b.playedAt.localeCompare(a.playedAt)).slice(0, 20));
   if (path === "/api/league") {
-    const colour = s.fixtures.filter((f) => !f.league);
+    const over = s.gameweek > LAST_GAMEWEEK;
+    const rows = standings(s, colourPlaces(s), colourFixtures(s));
+    const champion = over ? championOf(rows).squadId : null;
     return json({
-      season: { number: 1, firstGameweek: FIRST_GAMEWEEK, lastGameweek: LAST_GAMEWEEK, startsAt: dates(s, FIRST_GAMEWEEK).deadline },
+      season: { number: SEASON, firstGameweek: FIRST_GAMEWEEK, lastGameweek: LAST_GAMEWEEK, startsAt: over ? null : dates(s, FIRST_GAMEWEEK).deadline, finished: over },
       colours: s.colours, division: 1, joined: true,
-      table: standings(s, s.squads.slice(0, PLACES).map((q) => q.id), colour),
-      fixtures: mine().filter((f) => !f.league).map((f) => fixtureInfo(s, f)),
+      table: rows,
+      fixtures: mine().filter((f) => !f.league && !f.playOff).map((f) => fixtureInfo(s, f)),
       clubForm: clubForm(s, me),
+      championSquadId: champion,
+      movement: { up: [], down: [] },
+      previous: over ? { season: SEASON, colours: s.colours, division: 1, position: rows.findIndex((r) => r.squadId === MY_ID) + 1, places: PLACES, champion: champion === MY_ID }
+        : { season: 1, colours: s.colours, division: 1, position: 4, places: PLACES, champion: false },
     } satisfies League);
   }
   const fixtureId = path.match(/^\/api\/league\/fixtures\/(\d+)$/);

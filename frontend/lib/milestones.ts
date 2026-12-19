@@ -19,5 +19,6 @@ export function milestones(club: Club) {
     { label: "Score five in a match", done: results.some((r) => r.mine >= 5) },
     { label: "Build a £105m club", done: worth >= 105 },
     ...(club.league ? [{ label: "Reach the top three", done: Boolean(played) && position > 0 && position <= 3 }] : []),
+    { label: "Win a title", done: Boolean(club.seasons?.honours.some((h) => h.squadId === club.squad.id)) || club.privateLeagues.some((l) => l.champions.some((c) => c.squadId === club.squad.id)) },
   ];
 }

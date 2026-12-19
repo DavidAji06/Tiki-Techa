@@ -49,9 +49,14 @@ public final class LeagueTable {
      * @param previous the time that previousPosition compares with, normally the start of today
      */
     public static List<Row> build(Collection<Entry> entries, List<Result> results, LocalDateTime previous) {
-        List<Tally> before = standings(entries, results.stream().filter(r -> r.playedAt().isBefore(previous)).toList());
+        return build(entries, results, previous, false);
+    }
+
+    /** @param seeded whoever is level on everything stays in the order of entries, rather than by name: a play-off is seeded */
+    public static List<Row> build(Collection<Entry> entries, List<Result> results, LocalDateTime previous, boolean seeded) {
+        List<Tally> before = standings(entries, results.stream().filter(r -> r.playedAt().isBefore(previous)).toList(), seeded);
         List<Long> order = before.stream().map(t -> t.entry.key()).toList();
-        return standings(entries, results).stream()
+        return standings(entries, results, seeded).stream()
                 .map(t -> new Row(t.entry.squadId(), t.username(), t.entry.ai(), t.won + t.drawn + t.lost, t.won, t.drawn, t.lost,
                         t.goalsFor, t.goalsAgainst, t.points(),
                         t.form.substring(Math.max(0, t.form.length() - FORM_LENGTH)),
@@ -59,7 +64,9 @@ public final class LeagueTable {
                 .toList();
     }
 
-    private static List<Tally> standings(Collection<Entry> entries, List<Result> results) {
+    private static List<Tally> standings(Collection<Entry> entries, List<Result> results, boolean seeded) {
+        List<Long> seeds = entries.stream().map(Entry::key).toList();
+        Comparator<Tally> last = seeded ? Comparator.comparingInt(t -> seeds.indexOf(t.entry.key())) : Comparator.comparing(Tally::username);
         Map<Long, Tally> tallies = new LinkedHashMap<>();
         entries.forEach(e -> tallies.put(e.key(), new Tally(e)));
         for (Result r : results) {
@@ -72,7 +79,7 @@ public final class LeagueTable {
                 .sorted(Comparator.comparingInt(Tally::points)
                         .thenComparingInt(Tally::goalDifference)
                         .thenComparingInt(t -> t.goalsFor).reversed()
-                        .thenComparing(Tally::username))
+                        .thenComparing(last))
                 .toList();
     }
 }

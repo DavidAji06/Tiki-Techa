@@ -12,4 +12,6 @@ public interface SeasonRepository extends JpaRepository<Season, Long> {
     List<Season> findByFinishedFalseOrderByNumber();
 
     Optional<Season> findFirstByOrderByNumberDesc();
+
+    List<Season> findTop2ByOrderByNumberDesc();
 }

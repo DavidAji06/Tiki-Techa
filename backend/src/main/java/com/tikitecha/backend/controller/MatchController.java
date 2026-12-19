@@ -88,8 +88,8 @@ public class MatchController {
     }
 
     /**
-     * A match's event timeline, only for the two squads that played it. Any other match is a 404,
-     * the same as a match that doesn't exist, so match ids can't be probed.
+     * A match's event timeline, only for the two squads that played it, or for anyone in a play-off. Any other
+     * match is a 404, the same as a match that doesn't exist, so match ids can't be probed.
      */
     @GetMapping("/{id}/events")
     public ResponseEntity<?> getMatchEvents(@PathVariable Long id) {
@@ -162,7 +162,7 @@ public class MatchController {
             return false;
         }
         return matchRepository.findById(matchId)
-                .map(m -> m.getHomeSquad().getId().equals(mySquadId) || m.getAwaySquad().getId().equals(mySquadId))
+                .map(m -> m.getPlayOff() != null || m.getHomeSquad().getId().equals(mySquadId) || m.getAwaySquad().getId().equals(mySquadId))
                 .orElse(false);
     }
 

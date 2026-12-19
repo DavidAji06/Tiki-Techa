@@ -23,7 +23,9 @@ export default function MatchPage() {
   return (
     <ClubGate title="Match">
       {(club) => {
-        const match = club.matches.find((m) => m.id === id) ?? findFixture(club, (f) => f.match?.id === id)?.fixture.match;
+        // anyone can watch the play-off
+        const match = club.matches.find((m) => m.id === id) ?? findFixture(club, (f) => f.match?.id === id)?.fixture.match
+          ?? club.seasons?.seasons.flatMap((s) => s.playOff?.fixtures ?? []).find((f) => f.match?.id === id)?.match;
         if (!match) return <Page><Panel><EmptyState title="Match not found" action={<Link href="/matches" className="btn">See my matches</Link>}>Only your 20 most recent matches can be replayed.</EmptyState></Panel></Page>;
         return <Loader key={id} match={match} club={club} />;
       }}
@@ -62,6 +64,7 @@ function MatchCentre({ match, club, events, performances, failed }: { match: Mat
   const me = club.squad.id;
   const league = club.privateLeagues.find((l) => l.id === match.privateLeagueId);
   const round = findFixture(club, (f) => f.match?.id === match.id);
+  const playing = match.homeSquad.id === me || match.awaySquad.id === me;
   const view = fromMySide(match, me);
   const sided = useMemo(() => withSides(match, events, me, new Set(club.players.map((p) => p.player.id))), [match, events, me, club.players]);
   const ordered = useMemo(() => sided ?? [...events].sort((a, b) => a.minute - b.minute), [sided, events]);
@@ -110,7 +113,7 @@ function MatchCentre({ match, club, events, performances, failed }: { match: Mat
 
   return (
     <Page>
-      <div className="mb-4 flex items-center justify-between gap-4"><Link href={league ? `/leagues/${league.id}` : match.type && !match.privateLeagueId ? "/fixtures" : "/matches"} className="link">{league ? league.name : match.type && !match.privateLeagueId ? "All fixtures" : "All matches"}</Link><span className="flex items-center gap-3 text-dim">{round ? roundName(round.fixture, round.league) : match.gameweek && `Gameweek ${match.gameweek}`}<Kind match={match} /></span></div>
+      <div className="mb-4 flex items-center justify-between gap-4"><Link href={match.playOff ? "/rivalry" : league ? `/leagues/${league.id}` : match.type && !match.privateLeagueId ? "/fixtures" : "/matches"} className="link">{match.playOff ? `Season ${match.playOff} play-off` : league ? league.name : match.type && !match.privateLeagueId ? "All fixtures" : "All matches"}</Link><span className="flex items-center gap-3 text-dim">{match.playOff ? "Champions' play-off" : round ? roundName(round.fixture, round.league) : match.gameweek && `Gameweek ${match.gameweek}`}<Kind match={match} /></span></div>
       <section className="panel relative overflow-hidden">
         {/* at full time the scoreboard takes the winner's colours, from their side */}
         <div className={`absolute inset-0 transition-opacity duration-1000 ${winner ? "opacity-35" : "opacity-0"}`} aria-hidden="true"
@@ -161,7 +164,7 @@ function MatchCentre({ match, club, events, performances, failed }: { match: Mat
         </div>
       </section>
 
-      {over && match.type && <Why match={match} home={view.home} outcome={view.outcome} />}
+      {over && match.type && playing && <Why match={match} home={view.home} outcome={view.outcome} />}
       {over && performances.length > 0 && <Performances match={match} performances={performances} />}
 
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
@@ -180,7 +183,7 @@ function MatchCentre({ match, club, events, performances, failed }: { match: Mat
           </ol>
           {!sided && !failed && events.length > 0 && <p className="mt-3 text-sm text-dim">This match is too old to show which side each player was on.</p>}
         </Panel>
-        {over && <Aftermath match={match} club={club} performances={performances} outcome={view.outcome} />}
+        {over && playing && <Aftermath match={match} club={club} performances={performances} outcome={view.outcome} />}
       </div>
     </Page>
   );
@@ -281,12 +284,12 @@ function Aftermath({ match, club, performances, outcome }: { match: Match; club:
   return (
     <div className="grid gap-4">
       <Panel title={{ W: "You won", D: "You drew", L: "You lost" }[outcome]} action={match.type && <span className="font-display text-2xl font-bold text-turf">{points ? `+${points} ${points === 1 ? "point" : "points"}` : "No points"}</span>}>
-        <p className="text-dim">{match.type ? match.privateLeagueId && !league ? "This match was in a private league you've since left." : <>{place > 0 && `You're ${ordinal(place)} in ${league ? league.name : "the league"} now. `}<Link href={league ? `/leagues/${league.id}` : "/league"} className="link">See the table</Link></> : match.league ? "This match was part of the old league, before the sides were formed." : "Friendlies don't affect the league table."}</p>
+        <p className="text-dim">{match.playOff ? <><Link href="/rivalry" className="link">See the play-off table</Link></> : match.type ? match.privateLeagueId && !league ? "This match was in a private league you've since left." : <>{place > 0 && `You're ${ordinal(place)} in ${league ? league.name : "the league"} now. `}<Link href={league ? `/leagues/${league.id}` : "/league"} className="link">See the table</Link></> : match.league ? "This match was part of the old league, before the sides were formed." : "Friendlies don't affect the league table."}</p>
       </Panel>
       <Panel title="Player prices">
         {changes.length ? (
           <ul>{changes.map((c) => <li key={c.player.id} className="flex items-center justify-between gap-4 border-t border-line py-2.5 first:border-t-0"><span className="min-w-0 truncate font-semibold">{c.player.name}</span><Change value={c.change} /></li>)}</ul>
-        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : match.privateLeagueId ? "Private leagues don't move prices." : match.league ? "This match didn't move any prices." : "Friendlies don't move prices."}</p>}
+        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : match.playOff ? "Play-off matches don't move prices." : match.privateLeagueId ? "Private leagues don't move prices." : match.league ? "This match didn't move any prices." : "Friendlies don't move prices."}</p>}
       </Panel>
     </div>
   );

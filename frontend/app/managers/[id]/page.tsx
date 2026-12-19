@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import ClubGate from "@/components/ClubGate";
 import ColoursBadge from "@/components/ColoursBadge";
+import Icon from "@/components/Icon";
 import Crest from "@/components/Crest";
 import { TypeTag } from "@/components/MatchType";
 import { Pitch, PlayerToken } from "@/components/Pitch";
@@ -18,6 +19,7 @@ import { AI_LEVELS } from "@/lib/ai";
 import { apiUrl, formatPrice } from "@/lib/api";
 import { COLOURS } from "@/lib/colours";
 import { formation, ordinal } from "@/lib/positions";
+import { titleName, titlesOf } from "@/lib/seasons";
 import { SquadDetail } from "@/types/squad";
 
 export default function ManagerPage() {
@@ -62,6 +64,7 @@ function Manager({ detail: { summary, players }, club }: { detail: SquadDetail; 
   const opponent = { squadId: summary.id, username: summary.username, ai: summary.ai };
   const canPlay = summary.readyToPlay && Boolean(mine?.readyToPlay) && !playing;
   const captain = players.find((p) => p.captain)?.player.id;
+  const titles = titlesOf(club.seasons?.honours, summary.username);
   const token = (p: (typeof starters)[number]) => <PlayerToken player={p} momentum={momentum} size={50} note={formatPrice(p.nowCost)} card={{ captain: p.id === captain }} />;
 
   return (
@@ -71,6 +74,11 @@ function Manager({ detail: { summary, players }, club }: { detail: SquadDetail; 
         <div className="min-w-0">
           <h1 className="break-words">{summary.username}</h1>
           {summary.colours && <p data-colours={summary.colours} className="mt-2 flex items-center gap-2 font-semibold text-turf"><ColoursBadge colours={summary.colours} size={24} />{COLOURS[summary.colours].name}</p>}
+          {titles.length > 0 && (
+            <ul className="mt-3 flex flex-wrap gap-2" aria-label="Titles">
+              {titles.map((h) => <li key={`${h.season}-${h.colours}`} data-colours={h.colours ?? undefined} className="flex items-center gap-1.5 rounded-md bg-raised px-2.5 py-1 text-sm font-semibold"><Icon name="season" size={14} className="text-[#f2c94c]" />{titleName(h)}, season {h.season}</li>)}
+            </ul>
+          )}
           <p className="mt-2 max-w-[52ch] text-dim">
             {summary.inLeagues ? `AI manager${position ? `, ${ordinal(position)} in your league` : ""}. Holds a league place until a real manager takes over.` : summary.difficulty ? `${AI_LEVELS[summary.difficulty].label} AI manager. ${AI_LEVELS[summary.difficulty].blurb}` : isMe ? "This is how other managers see you." : position ? `${ordinal(position)} in your league` : "Not in your league"}
           </p>

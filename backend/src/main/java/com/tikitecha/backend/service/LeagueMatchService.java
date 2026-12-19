@@ -101,10 +101,10 @@ class LeagueMatchService {
         boolean season = fixture.getType() == MatchType.SEASON;
         boolean realManager = !home.squad().isAi() || !away.squad().isAi();
 
-        // anyone can open a private league, so its matches never move prices.
+        // only the colour leagues move prices: anyone can open a private league, and the play-off is for honour.
         // the HTTP call runs before the transaction opens, so a slow or hung valuation service never holds a
         // database connection or row locks
-        Map<Integer, Double> predictions = realManager && fixture.getLeague().getPrivateLeague() == null
+        Map<Integer, Double> predictions = realManager && fixture.getLeague().getColours() != null
                 ? matchService.fetchPredictions(home.xi(), away.xi()) : null;
 
         transactionTemplate.executeWithoutResult(status -> {
@@ -117,6 +117,12 @@ class LeagueMatchService {
             match.setGameweek(fixture.getKickoff() == null ? fixture.getGameweek() : null);
             if (fixture.getLeague().getPrivateLeague() != null) {
                 match.setPrivateLeagueId(fixture.getLeague().getPrivateLeague().getId());
+            }
+            if (fixture.getLeague().isPlayOff()) {
+                match.setPlayOff(fixture.getLeague().getSeason().getNumber());
+            }
+            if (!season) {
+                match.setPoints(total(home), total(away));
             }
             match.setHomeSquad(home.squad());
             match.setAwaySquad(away.squad());
@@ -155,6 +161,11 @@ class LeagueMatchService {
                         .filter(e -> e.getEventType() == MatchEventType.GOAL).map(e -> e.getPlayer().getId()).toList());
             }
         });
+    }
+
+    /** The real points an XI scored in the gameweek, everyone counted once. */
+    static int total(Side side) {
+        return side.points().values().stream().mapToInt(Integer::intValue).sum();
     }
 
     private static int goals(boolean season, Side side, double attack, double opponentDefense) {

@@ -298,6 +298,11 @@ public class PrivateLeagueService {
         return fixtures;
     }
 
+    /** 8pm in Britain tomorrow: a day's notice. */
+    static ZonedDateTime eveningAfter(OffsetDateTime now) {
+        return now.atZoneSameInstant(HOME).plusDays(1).with(EVENING_KICKOFF);
+    }
+
     /** 8pm in Britain, whatever the clocks are doing. */
     static ZonedDateTime firstEvening(OffsetDateTime now) {
         ZonedDateTime here = now.atZoneSameInstant(HOME);

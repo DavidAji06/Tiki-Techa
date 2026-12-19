@@ -25,7 +25,7 @@ export default function Results({ matches, mySquadId }: { matches: Match[]; mySq
               <Crest name={opponent.user.username} size={28} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">{opponent.user.username}</span>
-                <span className="flex min-w-0 items-center gap-1.5 text-sm text-dim">{m.type && <TypeTag type={m.type} short />}<span className="truncate">{m.privateLeagueId ? `${privateName(m.privateLeagueId)}, ` : m.type ? "" : m.league ? "Old league, " : "Friendly, "}{home ? "home" : "away"}, {timeAgo(m.playedAt)}</span></span>
+                <span className="flex min-w-0 items-center gap-1.5 text-sm text-dim">{m.type && <TypeTag type={m.type} short />}<span className="truncate">{m.playOff ? "Play-off, " : m.privateLeagueId ? `${privateName(m.privateLeagueId)}, ` : m.type ? "" : m.league ? "Old league, " : "Friendly, "}{home ? "home" : "away"}, {timeAgo(m.playedAt)}</span></span>
               </span>
               <Icon name="right" size={12} className="text-dim max-sm:hidden" />
             </Link>

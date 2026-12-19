@@ -15,8 +15,8 @@ import jakarta.persistence.UniqueConstraint;
 
 /**
  * One season of one table. In a colour league that is twenty places on one side, and a second division opens
- * when the first has no AI manager left; season and colours are set. In a private league privateLeague and
- * number are set instead.
+ * when the first has no AI manager left; season and colours are set. A season's champions' play-off has a
+ * season and no colours. In a private league privateLeague and number are set instead.
  */
 @Entity
 @Table(name = "leagues", uniqueConstraints = @UniqueConstraint(columnNames = {"season_id", "colours", "division"}))
@@ -43,11 +43,11 @@ public class League {
     /** Which of the private league's seasons this is, counting from 1. */
     private Integer number;
 
-    /** Whether a private league's season is over. Colour leagues end with their Season instead. */
+    /** Whether the season, the play-off or the private league's season is over. */
     @Column(nullable = false, columnDefinition = "boolean not null default false")
     private boolean finished;
 
-    /** Who won a private league's season. */
+    /** Who won it: a side's champion is set on its first division. null if nobody did. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "champion_squad_id")
     private Squad champion;
@@ -66,7 +66,16 @@ public class League {
         this.division = 1;
     }
 
-    /** champion is null if the season was given up. */
+    /** The three champions of a season meet over three evenings. */
+    public static League playOff(Season season) {
+        return new League(season, null, 1);
+    }
+
+    public boolean isPlayOff() {
+        return season != null && colours == null;
+    }
+
+    /** champion is null if the season was given up, or the league is a lower division. */
     public void finish(Squad champion) {
         this.finished = true;
         this.champion = champion;

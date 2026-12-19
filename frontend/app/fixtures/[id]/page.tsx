@@ -15,6 +15,7 @@ import { MATCH_TYPES, deadlineText, kickOffText } from "@/lib/matchTypes";
 import { ordinal } from "@/lib/positions";
 import { findFixture, roundName } from "@/lib/privateLeagues";
 import { FixturePreview, LeagueFixture, PreviewSide, PrivateLeague } from "@/types/league";
+import { PlayOff } from "@/types/season";
 import { HeadToHead } from "@/types/match";
 
 export default function FixturePage() {
@@ -32,7 +33,7 @@ export default function FixturePage() {
 }
 
 /** The screen before a league match: both XIs, the number that counts for each player, and my game plan. */
-function MatchUp({ fixture, league, club }: { fixture: LeagueFixture; league: PrivateLeague | null; club: Club }) {
+function MatchUp({ fixture, league, playOff, club }: { fixture: LeagueFixture; league: PrivateLeague | null; playOff: { season: number; playOff: PlayOff } | null; club: Club }) {
   const { authFetch } = useAuth();
   const [preview, setPreview] = useState<FixturePreview | "failed" | null>(null);
   const [record, setRecord] = useState<HeadToHead | null>(null);
@@ -52,7 +53,7 @@ function MatchUp({ fixture, league, club }: { fixture: LeagueFixture; league: Pr
   // before the gameweek starts nobody has scored any of its points
   const numbers = type === "SEASON" || fixture.locked;
   const xi = (side: PreviewSide) => side.xi.map((s) => ({ ...s, number: numbers ? String(s.number) : undefined }));
-  const table = (league ? league.season : club.league)!.table;
+  const table = playOff ? playOff.playOff.table : (league ? league.season : club.league)!.table;
   const names = (side: PreviewSide) => ({ name: side.username, note: side === mine ? "You" : `${standing(table, side.squadId)}${side.ai ? ", AI manager" : ""}` });
   const ride = stakes(table, club.squad.id, fixture.opponentSquadId);
   const meetings = record ? record.won + record.drawn + record.lost : 0;
@@ -62,7 +63,7 @@ function MatchUp({ fixture, league, club }: { fixture: LeagueFixture; league: Pr
     <div data-kind={type} className="relative overflow-clip">
       <Backdrop left={preview.home.username} right={preview.away.username} />
       <div className="relative"><Page>
-        <div className="mb-4 flex items-center justify-between gap-4"><Link href={league ? `/leagues/${league.id}` : "/fixtures"} className="link">{league ? league.name : "All fixtures"}</Link><span className="text-dim">{roundName(fixture, league)}</span></div>
+        <div className="mb-4 flex items-center justify-between gap-4"><Link href={playOff ? "/rivalry" : league ? `/leagues/${league.id}` : "/fixtures"} className="link">{playOff ? `Season ${playOff.season} play-off` : league ? league.name : "All fixtures"}</Link><span className="text-dim">{playOff ? `Evening ${fixture.gameweek}` : roundName(fixture, league)}</span></div>
         <div className="text-center">
           <h1 className="sr-only">{MATCH_TYPES[type].name} against {fixture.opponentUsername}</h1>
           <TypeTag type={type} large />

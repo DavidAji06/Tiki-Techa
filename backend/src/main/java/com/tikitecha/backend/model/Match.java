@@ -48,6 +48,25 @@ public class Match {
     @Column(name = "private_league_id")
     private Long privateLeagueId;
 
+    /** The season whose champions' play-off this match was in, or null. Anyone may watch these. */
+    @Column(name = "play_off")
+    private Integer playOff;
+
+    /** In a Gameweek Match, the real points each XI scored that gameweek, added up. The sides are compared on these. */
+    @Column(name = "home_points")
+    private Integer homePoints;
+    @Column(name = "away_points")
+    private Integer awayPoints;
+
+    public Integer getPlayOff() { return playOff; }
+    public void setPlayOff(Integer playOff) { this.playOff = playOff; }
+    public Integer getHomePoints() { return homePoints; }
+    public Integer getAwayPoints() { return awayPoints; }
+    public void setPoints(Integer home, Integer away) {
+        this.homePoints = home;
+        this.awayPoints = away;
+    }
+
     // what the score came from, after the game plans; only league matches have these
     @Column(name = "home_attack")
     private Double homeAttack;

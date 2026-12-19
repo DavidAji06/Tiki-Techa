@@ -28,6 +28,11 @@ export interface Match {
   gameweek: number | null;
   /** the private league it was played in; its name is only known to its members */
   privateLeagueId: number | null;
+  /** the season whose champions' play-off it was in; anyone can watch these */
+  playOff: number | null;
+  /** in a Gameweek Match, the real points each XI scored, added up */
+  homePoints: number | null;
+  awayPoints: number | null;
   // what the score came from, game plans included; null without a type
   homeAttack: number | null;
   homeDefense: number | null;

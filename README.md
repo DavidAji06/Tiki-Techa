@@ -103,6 +103,14 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - Standings are worked out from the results (`LeagueTable`), so there is no stored total that could drift
 - Only league matches with a real manager in them move prices
 
+**End of season**
+- Each side's champion is the best-placed **real** manager in its first division, even if an AI manager finishes above them. An AI manager is only champion of a side with no real managers
+- The three champions meet in a **play-off**: each plays the other two, one Season Match an evening at 8pm UK time, starting the evening after the season ends. Most points wins, then goal difference, goals scored and the better league record. Anyone can watch these matches; they don't move prices or count towards club form
+- **Promotion and relegation** (`Promotion`): each side's real managers are put in one order and cut into divisions of 20, with the best three of a division ahead of the worst three of the one above. AI managers give up their places first, so fewer real managers go down when the division above has some, and newcomers start at the bottom. The league table marks who would go up and down if the season ended now
+- The next season waits for the final tables, unless they are still incomplete a day before its first deadline. Managers can change sides between the two
+- **Rivalry**: the sides are ranked on the real points their managers' XIs score each gameweek, averaged per manager (`RivalryService`). League points can't compare them: every colour league match is between two managers of the same side. Only real managers count, unless a side has none yet. The points are kept on each Gameweek Match, so old seasons don't change when the real data moves on
+- Titles go on the roll of honour, as a star on the winner's crest (up to three) and on their manager page
+
 **Private leagues**
 - Anyone with a full XI can create one and share its six-character code or an invite link (`/join/CODE`), which is remembered while a new manager signs up and picks a squad. A manager can be in five at once, always with the same squad
 - Whoever creates it picks the size (up to 20), whether AI managers fill empty places, how many times everyone plays everyone, and the pace: **two matches a gameweek**, like the colour leagues, or **one Season Match every evening** at 8pm UK time
@@ -216,12 +224,12 @@ The `ingest` service loads the players a few minutes after the first start and r
 | GET    | `/api/transfers`              | Yes            | List the authenticated user's own transactions, optionally filtered by `type`, `minAmount`, `maxAmount` |
 | POST   | `/api/matches`                | Yes            | Play a friendly against `opponentSquadId`. Optional: `home` (default true) |
 | GET    | `/api/matches/me`             | Yes            | The authenticated user's 20 most recent matches, newest first |
-| GET    | `/api/matches/{id}/events`    | Yes            | Get the event timeline for a match your squad played, ordered by minute |
+| GET    | `/api/matches/{id}/events`    | Yes            | Get the event timeline for a match your squad played, or any play-off match, ordered by minute |
 | GET    | `/api/matches/{id}/performances` | Yes         | Every starter's rating, goals, assists and price change in a match your squad played, best first |
 | GET    | `/api/matches/head-to-head/{squadId}` | Yes    | The authenticated user's record against one squad |
 | GET    | `/api/fixtures/next-gameweek` | Yes            | The next real gameweek and its first kick-off |
 | GET    | `/api/matches/vs-ai/benchmark`| Yes            | Run `runs` (default 50, max 500) simulations against the AI squad `aiSquadId` and return a win/draw/loss tally (nothing recorded, no price changes) |
-| GET    | `/api/league`                 | Yes            | The authenticated user's league: season, standings, their fixtures with deadlines, game plans and results, and club form |
+| GET    | `/api/league`                 | Yes            | The authenticated user's league: season, standings, their fixtures with deadlines, game plans and results, club form, who would go up and down, and where they finished last season. Between seasons, the one just finished |
 | GET    | `/api/league/fixtures/{id}`   | Yes            | Both sides of one of the user's fixtures, with the number that counts for each starter |
 | PUT    | `/api/league/fixtures/{id}/plan` | Yes         | Choose `plan` (`ATTACK`, `BALANCED` or `DEFEND`) before the deadline |
 | GET    | `/api/private-leagues`        | Yes            | The user's private leagues: settings, code, members, the current or last season, and past champions |
@@ -230,6 +238,7 @@ The `ingest` service loads the players a few minutes after the first start and r
 | PUT    | `/api/private-leagues/{id}`   | Yes            | Change the settings between seasons (creator only) |
 | POST   | `/api/private-leagues/{id}/start` | Yes        | Start the next season (creator only) |
 | DELETE | `/api/private-leagues/{id}/members/{squadId}` | Yes | Leave, or remove a member (creator only) |
+| GET    | `/api/seasons`                | Yes            | The latest two seasons of the colour leagues: the sides' averages, the champions (or leaders) and the play-off, plus every title ever won |
 
 ## Roadmap
 
@@ -246,7 +255,6 @@ The `ingest` service loads the players a few minutes after the first start and r
 
 - **Refresh-token auth**: short-lived in-memory access token + long-lived httpOnly-cookie refresh token, rather than the current single long-lived JWT — considered and consciously deferred in favor of shipping features first.
 - **Match opponents**: opponents are currently picked from a list of every squad; planned options are challenging a friend directly or being matched against a randomly generated opponent squad.
-- **End of season** for the colour leagues: a champion, a table between the three sides, and promotion and relegation
 - **Single-player lineup toggle**: new signings always join the bench and the XI can only be changed through the full lineup PATCH; a dedicated single-player swap would be a smaller, more ergonomic addition.
 
 ## Notes

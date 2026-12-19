@@ -40,7 +40,13 @@ public class LeagueService {
     private final LeagueMatchService leagueMatchService;
 
     /** startsAt is the first deadline. */
-    public record SeasonInfo(int number, int firstGameweek, int lastGameweek, OffsetDateTime startsAt) {}
+    public record SeasonInfo(int number, int firstGameweek, int lastGameweek, OffsetDateTime startsAt, boolean finished) {}
+
+    /** Where I finished in my latest season that is over. champion: I won the side's title. */
+    public record Finish(int season, Colours colours, int division, int position, int places, boolean champion) {}
+
+    /** Who would go up and down if the season ended now. Empty if the side has a single division. */
+    public record Movement(List<Long> up, List<Long> down) {}
 
     /**
      * One of my matches in a colour or private league.
@@ -58,9 +64,12 @@ public class LeagueService {
     /**
      * @param joined false if I'm only looking: I get a place once I have a full starting XI
      * @param clubForm what my players' recent league matches add to their numbers in a Season Match, by player id
+     * @param championSquadId the side's champion, once the season is over and if this is the first division
+     * @param previous null if I have never finished a season
      */
     public record LeagueInfo(SeasonInfo season, Colours colours, int division, boolean joined, List<LeagueTable.Row> table,
-                             List<FixtureInfo> fixtures, Map<Integer, Double> clubForm) {}
+                             List<FixtureInfo> fixtures, Map<Integer, Double> clubForm, Long championSquadId,
+                             Movement movement, Finish previous) {}
 
     /** number is what counts for him: his share of the rating in a Season Match, his real points in a Gameweek Match. */
     public record Starter(Player player, boolean captain, double number, double clubForm) {}
@@ -84,20 +93,66 @@ public class LeagueService {
         this.leagueMatchService = leagueMatchService;
     }
 
-    /** Empty if this manager has no colours yet, or no season has been opened. */
+    /**
+     * The season I'm playing, or the one I'd join. Between seasons, the one I last played or, if I haven't, my
+     * side's first division. Empty if this manager has no colours yet, or no season has been opened.
+     */
     public Optional<LeagueInfo> leagueOf(Squad squad) {
         Map<Integer, GameweekWindow> gameweeks = gameweeks();
-        Optional<LeaguePlace> mine = placeRepository.findCurrent(squad.getId()).stream().findFirst();
-        Optional<League> league = mine.map(LeaguePlace::getLeague).or(() -> leagueToJoin(squad.getUser().getColours()));
+        Colours colours = squad.getUser().getColours();
+        List<LeaguePlace> history = placeRepository.findHistory(squad.getId());
+        Optional<LeaguePlace> current = placeRepository.findCurrent(squad.getId()).stream().findFirst();
+        Optional<League> toJoin = current.isPresent() ? Optional.empty() : leagueToJoin(colours);
+        Optional<LeaguePlace> mine = current.or(() -> toJoin.isPresent() ? Optional.empty()
+                : history.stream().findFirst().filter(p -> p.getLeague().getSeason().isFinished()));
+        Optional<League> league = mine.map(LeaguePlace::getLeague).or(() -> toJoin).or(() -> latestTopDivision(colours));
+        Finish previous = history.stream().filter(p -> p.getLeague().getSeason().isFinished()).findFirst().map(this::finish).orElse(null);
         return league.map(l -> {
             Season season = l.getSeason();
             GameweekWindow first = gameweeks.get(season.getFirstGameweek());
             List<FixtureInfo> fixtures = mine.map(place -> fixtureRepository.findByPlace(place.getId()).stream()
                     .map(f -> info(f, place, gameweeks)).toList()).orElse(List.of());
             return new LeagueInfo(new SeasonInfo(season.getNumber(), season.getFirstGameweek(), season.getLastGameweek(),
-                    first == null ? null : first.firstKickoff()), l.getColours(), l.getDivision(), mine.isPresent(),
-                    seasonService.table(l), fixtures, leagueMatchService.clubForm(squad, null));
+                    season.isFinished() || first == null ? null : first.firstKickoff(), season.isFinished()),
+                    l.getColours(), l.getDivision(), mine.isPresent(), seasonService.table(l), fixtures,
+                    leagueMatchService.clubForm(squad, null), l.getChampion() == null ? null : l.getChampion().getId(),
+                    season.isFinished() ? new Movement(List.of(), List.of()) : movement(l), previous);
         });
+    }
+
+    private Optional<League> latestTopDivision(Colours colours) {
+        return colours == null ? Optional.empty() : seasonRepository.findFirstByOrderByNumberDesc()
+                .flatMap(s -> leagueRepository.findBySeasonIdAndColoursOrderByDivision(s.getId(), colours).stream().findFirst());
+    }
+
+    private Finish finish(LeaguePlace place) {
+        League league = place.getLeague();
+        List<LeagueTable.Row> table = seasonService.table(league);
+        int position = 1 + table.stream().map(LeagueTable.Row::squadId).toList().indexOf(place.getSquad().getId());
+        return new Finish(league.getSeason().getNumber(), league.getColours(), league.getDivision(), position, table.size(),
+                league.getChampion() != null && league.getChampion().getId().equals(place.getSquad().getId()));
+    }
+
+    /** Promotion and relegation as things stand, worked out the same way as at the end of the season. */
+    private Movement movement(League league) {
+        List<League> divisions = leagueRepository.findBySeasonIdAndColoursOrderByDivision(league.getSeason().getId(), league.getColours());
+        if (divisions.size() < 2) {
+            return new Movement(List.of(), List.of());
+        }
+        List<List<Long>> real = divisions.stream().map(d -> seasonService.table(d).stream()
+                .filter(r -> !r.ai()).map(LeagueTable.Row::squadId).toList()).toList();
+        List<List<Long>> next = Promotion.next(real, List.of(), FixtureList.PLACES);
+        List<Long> up = new java.util.ArrayList<>();
+        List<Long> down = new java.util.ArrayList<>();
+        for (int d = 0; d < next.size(); d++) {
+            for (Long squadId : next.get(d)) {
+                if (real.get(league.getDivision() - 1).contains(squadId)) {
+                    if (d + 1 < league.getDivision()) up.add(squadId);
+                    else if (d + 1 > league.getDivision()) down.add(squadId);
+                }
+            }
+        }
+        return new Movement(up, down);
     }
 
     private Optional<League> leagueToJoin(Colours colours) {

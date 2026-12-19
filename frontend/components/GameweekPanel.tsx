@@ -70,11 +70,11 @@ export function MatchCard({ fixture: f, club, table, className = "" }: { fixture
   );
 }
 
-/** Nothing happens by itself in the demo, so visitors move its clock on. A league that plays every evening has a clock of its own. */
-export function DemoSkip({ eveningLeague }: { eveningLeague?: number }) {
+/** Nothing happens by itself in the demo, so visitors move its clock on. A league that plays every evening has a clock of its own, and so has the play-off. */
+export function DemoSkip({ eveningLeague, to }: { eveningLeague?: number; to?: "end" | "playoff" }) {
   const { demo, authFetch } = useAuth();
   const { reload } = useClub();
   const [busy, setBusy] = useState(false);
   if (!demo) return null;
-  return <button className="btn btn-quiet" disabled={busy} onClick={async () => { setBusy(true); await authFetch(apiUrl(`/api/demo/skip${eveningLeague ? `?league=${eveningLeague}` : ""}`), { method: "POST" }); await reload(); setBusy(false); }}>Skip ahead</button>;
+  return <button className="btn btn-quiet" disabled={busy} onClick={async () => { setBusy(true); await authFetch(apiUrl(`/api/demo/skip${eveningLeague ? `?league=${eveningLeague}` : to ? `?to=${to}` : ""}`), { method: "POST" }); await reload(); setBusy(false); }}>{to === "end" ? "Skip to the end of the season" : "Skip ahead"}</button>;
 }

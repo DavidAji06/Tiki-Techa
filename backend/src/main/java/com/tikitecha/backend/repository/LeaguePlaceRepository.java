@@ -15,16 +15,21 @@ public interface LeaguePlaceRepository extends JpaRepository<LeaguePlace, Long> 
     List<LeaguePlace> findByLeague(@Param("leagueId") Long leagueId);
 
     @Query("select p from LeaguePlace p join fetch p.league l join fetch l.season s join fetch p.squad q join fetch q.user "
-            + "where s.id = :seasonId order by p.id")
+            + "where s.id = :seasonId and l.colours is not null order by p.id")
     List<LeaguePlace> findBySeason(@Param("seasonId") Long seasonId);
 
     /** Every place in a season that isn't over, colour and private leagues alike. */
     @Query("select p from LeaguePlace p join fetch p.league l left join fetch l.season s join fetch p.squad q join fetch q.user "
-            + "where (s.id is not null and s.finished = false) or (s.id is null and l.finished = false)")
+            + "where (l.colours is not null and s.finished = false) or (l.colours is null and l.finished = false)")
     List<LeaguePlace> findPlaying();
 
     /** A squad's colour league places in seasons that are still going or about to start; normally one. */
     @Query("select p from LeaguePlace p join fetch p.league l join fetch l.season s join fetch p.squad q join fetch q.user "
-            + "where q.id = :squadId and s.finished = false order by s.number")
+            + "where q.id = :squadId and s.finished = false and l.colours is not null order by s.number")
     List<LeaguePlace> findCurrent(@Param("squadId") Long squadId);
+
+    /** Every colour league place a squad has had, newest season first. */
+    @Query("select p from LeaguePlace p join fetch p.league l join fetch l.season s join fetch p.squad q join fetch q.user "
+            + "where q.id = :squadId and l.colours is not null order by s.number desc")
+    List<LeaguePlace> findHistory(@Param("squadId") Long squadId);
 }

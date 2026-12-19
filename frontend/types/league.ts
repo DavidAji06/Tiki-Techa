@@ -43,7 +43,8 @@ export interface LeagueFixture {
 
 /** GET /api/league */
 export interface League {
-  season: { number: number; firstGameweek: number; lastGameweek: number; startsAt: string | null };
+  /** startsAt is the first deadline, null once the season is over */
+  season: { number: number; firstGameweek: number; lastGameweek: number; startsAt: string | null; finished: boolean };
   colours: Colours;
   division: number;
   /** false until I have a full starting XI: then I'm only looking */
@@ -52,6 +53,23 @@ export interface League {
   fixtures: LeagueFixture[];
   /** what my players' recent league matches add to their numbers in a Season Match, e.g. 0.04, by player id */
   clubForm: Record<number, number>;
+  /** the side's champion, once the season is over and if this is the first division */
+  championSquadId: number | null;
+  /** who would go up and who down if the season ended now; both empty if the side has one division */
+  movement: { up: number[]; down: number[] };
+  /** where I finished in my latest season that is over, or null */
+  previous: Finish | null;
+}
+
+export interface Finish {
+  season: number;
+  colours: Colours;
+  division: number;
+  position: number;
+  /** how many were in that table */
+  places: number;
+  /** I won the side's title */
+  champion: boolean;
 }
 
 /** When a private league plays: two matches every real gameweek, or a Season Match every evening. */

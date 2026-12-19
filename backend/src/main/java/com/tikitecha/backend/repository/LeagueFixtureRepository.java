@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.tikitecha.backend.dto.Deadline;
+import com.tikitecha.backend.dto.SidePoints;
 import com.tikitecha.backend.model.GamePlan;
 import com.tikitecha.backend.model.LeagueFixture;
 import com.tikitecha.backend.model.MatchType;
@@ -28,6 +29,18 @@ public interface LeagueFixtureRepository extends JpaRepository<LeagueFixture, Lo
     @Query(WHOLE_FIXTURE + "where l.id = :leagueId and f.match is not null" + IN_ORDER)
     List<LeagueFixture> findPlayed(@Param("leagueId") Long leagueId);
 
+    @Query(WHOLE_FIXTURE + "where l.id = :leagueId" + IN_ORDER)
+    List<LeagueFixture> findByLeague(@Param("leagueId") Long leagueId);
+
+    /** Every Gameweek Match played in a season's colour leagues, with the real points on each side. */
+    @Query("select new com.tikitecha.backend.dto.SidePoints(l.colours, f.gameweek, "
+            + "hs.id, case when hs.aiDifficulty is null then false else true end, m.homePoints, "
+            + "aw.id, case when aw.aiDifficulty is null then false else true end, m.awayPoints) "
+            + "from LeagueFixture f join f.league l join f.match m join m.homeSquad hs join m.awaySquad aw "
+            + "where l.season.id = :seasonId and l.colours is not null and f.type = com.tikitecha.backend.model.MatchType.GAMEWEEK "
+            + "and m.homePoints is not null")
+    List<SidePoints> findSidePoints(@Param("seasonId") Long seasonId);
+
     @Query(WHOLE_FIXTURE + "where h.id = :placeId or a.id = :placeId" + IN_ORDER)
     List<LeagueFixture> findByPlace(@Param("placeId") Long placeId);
 
@@ -43,7 +56,8 @@ public interface LeagueFixtureRepository extends JpaRepository<LeagueFixture, Lo
     @Query(WHOLE_FIXTURE + "where f.locked = true and f.type = :type and f.match is null" + IN_ORDER)
     List<LeagueFixture> findWaiting(@Param("type") MatchType type);
 
-    @Query("select distinct f.gameweek from LeagueFixture f where f.league.season.id = :seasonId and f.locked = false order by f.gameweek")
+    @Query("select distinct f.gameweek from LeagueFixture f where f.league.season.id = :seasonId and f.league.colours is not null "
+            + "and f.locked = false order by f.gameweek")
     List<Integer> findOpenGameweeks(@Param("seasonId") Long seasonId);
 
     @Modifying
@@ -61,6 +75,6 @@ public interface LeagueFixtureRepository extends JpaRepository<LeagueFixture, Lo
     @Query("delete from LeagueFixture f where f.league.id = :leagueId and f.match is null")
     void deleteUnplayed(@Param("leagueId") Long leagueId);
 
-    @Query("select count(f) from LeagueFixture f where f.league.season.id = :seasonId and f.match is null")
+    @Query("select count(f) from LeagueFixture f where f.league.season.id = :seasonId and f.league.colours is not null and f.match is null")
     long countUnplayed(@Param("seasonId") Long seasonId);
 }
