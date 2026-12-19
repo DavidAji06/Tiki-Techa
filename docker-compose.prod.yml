@@ -1,22 +1,17 @@
 # The whole app on one server:  docker compose -f docker-compose.prod.yml up -d --build
-# Only Caddy is reachable from outside; everything else talks over the private network.
+# Nothing here is reachable from outside. The server's shared Caddy (a separate repo) takes all
+# web traffic and reaches the frontend and backend over the shared "web" Docker network, by the
+# tiki-techa-* names below. Those names are unique so other projects can share that network.
+# The valuation service, ingest and Postgres stay on this app's private network.
 name: tiki-techa-prod
 
 services:
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-    depends_on: [frontend, backend]
-
   frontend:
     build: ./frontend
     restart: unless-stopped
+    networks:
+      web:
+        aliases: [tiki-techa-frontend]
 
   backend:
     build: ./backend
@@ -26,7 +21,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       VALUATION_SERVICE_URL: http://valuation:8000
-      CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+      CORS_ALLOWED_ORIGINS: https://${DOMAIN:?set DOMAIN in .env}
+    networks:
+      default: {}
+      web:
+        aliases: [tiki-techa-backend]
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -65,4 +64,7 @@ services:
 
 volumes:
   pgdata:
-  caddy_data:
+
+networks:
+  web:
+    external: true # created once on the server: docker network create web

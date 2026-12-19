@@ -191,13 +191,14 @@ Visit `http://localhost:3000/players`.
 
 ## Hosting
 
-`docker-compose.prod.yml` runs everything on one server (built for ARM or x86): Caddy for HTTPS, the frontend, the backend, the valuation service and PostgreSQL. Only Caddy is reachable from outside.
+`docker-compose.prod.yml` runs the frontend, the backend, the valuation service, `ingest` and PostgreSQL on one server (built for ARM or x86). The server is shared with other projects, so HTTPS and the site's address are handled by a shared Caddy that lives in its own repo. It reaches this app over the shared `web` Docker network as `tiki-techa-frontend` and `tiki-techa-backend`; nothing here publishes a port.
 
 ```bash
-cp .env.example .env   # set POSTGRES_PASSWORD, JWT_SECRET and DOMAIN
+docker network create web   # once per server, if the shared Caddy hasn't already
+cp .env.example .env        # set POSTGRES_PASSWORD, JWT_SECRET and DOMAIN
 docker compose -f docker-compose.prod.yml up -d --build
 ```
-The site and API share one address, so `NEXT_PUBLIC_API_URL` is built empty and the browser calls `/api` directly.
+The site and API share one address, so `NEXT_PUBLIC_API_URL` is built empty and the browser calls `/api` directly. The shared Caddy sends `/api/*` to the backend and everything else to the frontend.
 
 The `ingest` service loads the players a few minutes after the first start and refreshes them every day. To refresh by hand: `docker compose -f docker-compose.prod.yml run --rm ingest python ingest.py`.
 
