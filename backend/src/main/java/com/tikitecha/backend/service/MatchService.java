@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -219,7 +218,9 @@ public class MatchService {
         }
     }
 
-    public Map<String, Object> benchmarkVsAi(Long userSquadId, Long aiSquadId, int runs) {
+    public record Benchmark(int runs, int aiWins, int draws, int userWins, double aiWinRate) {}
+
+    public Benchmark benchmarkVsAi(Long userSquadId, Long aiSquadId, int runs) {
         Squad aiSquad = squadRepository.findById(aiSquadId).filter(Squad::isAi)
                 .orElseThrow(() -> new IllegalArgumentException("Choose an AI manager to test against"));
         List<SquadPlayer> userStarters = loadValidStarters(userSquadId, YOUR_SQUAD);
@@ -241,16 +242,8 @@ public class MatchService {
             }
         }
 
-        Map<String, Object> result = new HashMap<>();
-        result.put("runs", runs);
-        result.put("aiWins", aiWins);
-        result.put("draws", draws);
-        result.put("userWins", userWins);
-        result.put("aiWinRate", (double) aiWins / runs);
-        return result;
+        return new Benchmark(runs, aiWins, draws, userWins, (double) aiWins / runs);
     }
-
-    
 
     private SimulatedScore computeScore(List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters, Tactic homeTactic) {
         double homeAttack = calculateAttackRating(homeStarters) * homeTactic.attackModifier();

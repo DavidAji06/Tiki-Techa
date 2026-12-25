@@ -5,7 +5,6 @@ import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,8 +14,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.tikitecha.backend.model.Squad;
-import com.tikitecha.backend.repository.SquadRepository;
-import com.tikitecha.backend.service.LeagueProblem;
 import com.tikitecha.backend.service.PrivateLeagueService;
 import com.tikitecha.backend.service.PrivateLeagueService.Settings;
 import com.tikitecha.backend.service.PrivateLeagueService.View;
@@ -27,18 +24,18 @@ import com.tikitecha.backend.service.PrivateLeagueService.View;
 public class PrivateLeagueController {
 
     private final PrivateLeagueService privateLeagueService;
-    private final SquadRepository squadRepository;
+    private final CurrentUser currentUser;
 
     public record JoinRequest(String code) {}
 
-    public PrivateLeagueController(PrivateLeagueService privateLeagueService, SquadRepository squadRepository) {
+    public PrivateLeagueController(PrivateLeagueService privateLeagueService, CurrentUser currentUser) {
         this.privateLeagueService = privateLeagueService;
-        this.squadRepository = squadRepository;
+        this.currentUser = currentUser;
     }
 
     @GetMapping
     public List<View> list(Authentication authentication) {
-        return squadRepository.findByUserUsername(authentication.getName()).map(privateLeagueService::leaguesOf).orElse(List.of());
+        return currentUser.squad(authentication).map(privateLeagueService::leaguesOf).orElse(List.of());
     }
 
     @PostMapping
@@ -68,13 +65,7 @@ public class PrivateLeagueController {
         return ResponseEntity.noContent().build();
     }
 
-    @ExceptionHandler(LeagueProblem.class)
-    ResponseEntity<String> refused(LeagueProblem problem) {
-        return ResponseEntity.status(problem.getStatus()).body(problem.getMessage());
-    }
-
     private Squad squad(Authentication authentication) {
-        return squadRepository.findByUserUsername(authentication.getName())
-                .orElseThrow(() -> new LeagueProblem(409, "Create your squad first"));
+        return currentUser.squad(authentication, 409, "Create your squad first");
     }
 }

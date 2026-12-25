@@ -20,7 +20,7 @@ export function seasonStrength(xi: Player[], captain: number | null | undefined,
 }
 
 /** An XI in a Gameweek Match, given each player's points (mirrors LeagueRatings.gameweek). */
-export function pointsStrength(xi: Player[], captain: number | null | undefined, points: (id: number) => number): Strength {
+function pointsStrength(xi: Player[], captain: number | null | undefined, points: (id: number) => number): Strength {
   const value = (p: Player) => points(p.id) * (p.id === captain && points(p.id) > 0 ? CAPTAIN_WEIGHT : 1);
   return { attack: mean(xi.filter(isAttacker).map(value)), defence: mean(xi.filter((p) => !isAttacker(p)).map(value)) };
 }

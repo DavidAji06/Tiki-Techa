@@ -22,11 +22,11 @@ import com.tikitecha.backend.dto.GameweekWindow;
 import com.tikitecha.backend.model.League;
 import com.tikitecha.backend.model.LeagueFixture;
 import com.tikitecha.backend.model.LeaguePlace;
-import com.tikitecha.backend.model.MatchType;
 import com.tikitecha.backend.model.Pace;
 import com.tikitecha.backend.model.PrivateLeague;
 import com.tikitecha.backend.model.PrivateMember;
 import com.tikitecha.backend.model.Squad;
+import com.tikitecha.backend.repository.FixtureRepository;
 import com.tikitecha.backend.repository.LeagueFixtureRepository;
 import com.tikitecha.backend.repository.LeaguePlaceRepository;
 import com.tikitecha.backend.repository.LeagueRepository;
@@ -35,7 +35,7 @@ import com.tikitecha.backend.repository.PrivateMemberRepository;
 
 /**
  * Private leagues: creating, joining and leaving them, and starting their seasons. Once a season has started,
- * SeasonService plays it like any other league. Every refusal is a LeagueProblem.
+ * SeasonService plays it like any other league. Every refusal is a Refusal.
  */
 @Service
 public class PrivateLeagueService {
@@ -81,14 +81,14 @@ public class PrivateLeagueService {
     private final LeaguePlaceRepository placeRepository;
     private final LeagueFixtureRepository fixtureRepository;
     private final SeasonService seasonService;
-    private final LeagueService leagueService;
+    private final FixtureRepository realFixtureRepository;
     private final LeagueMatchService leagueMatchService;
     private final LeagueAiService leagueAiService;
 
     public PrivateLeagueService(PrivateLeagueRepository privateLeagueRepository, PrivateMemberRepository memberRepository,
                                 LeagueRepository leagueRepository, LeaguePlaceRepository placeRepository,
                                 LeagueFixtureRepository fixtureRepository, SeasonService seasonService,
-                                LeagueService leagueService, LeagueMatchService leagueMatchService,
+                                FixtureRepository realFixtureRepository, LeagueMatchService leagueMatchService,
                                 LeagueAiService leagueAiService) {
         this.privateLeagueRepository = privateLeagueRepository;
         this.memberRepository = memberRepository;
@@ -96,7 +96,7 @@ public class PrivateLeagueService {
         this.placeRepository = placeRepository;
         this.fixtureRepository = fixtureRepository;
         this.seasonService = seasonService;
-        this.leagueService = leagueService;
+        this.realFixtureRepository = realFixtureRepository;
         this.leagueMatchService = leagueMatchService;
         this.leagueAiService = leagueAiService;
     }
@@ -104,7 +104,7 @@ public class PrivateLeagueService {
     // ------------------------------------------------------------ looking
 
     public List<View> leaguesOf(Squad squad) {
-        Map<Integer, GameweekWindow> gameweeks = leagueService.gameweeks();
+        Map<Integer, GameweekWindow> gameweeks = realFixtureRepository.gameweekWindows();
         return memberRepository.findLeagues(squad.getId()).stream().map(l -> view(l, squad, gameweeks)).toList();
     }
 
@@ -141,7 +141,7 @@ public class PrivateLeagueService {
         return change(me, () -> {
             PrivateLeague league = owned(me, id);
             if (running(league).isPresent()) {
-                throw new LeagueProblem(409, "You can change the settings once this season is over");
+                throw new Refusal(409, "You can change the settings once this season is over");
             }
             configure(league, settings, memberRepository.findByLeague(id).size());
             return privateLeagueRepository.save(league);
@@ -151,20 +151,20 @@ public class PrivateLeagueService {
     private static void configure(PrivateLeague league, Settings s, int members) {
         String name = s.name() == null ? "" : s.name().strip();
         if (name.length() < 3 || name.length() > 30 || name.codePoints().anyMatch(Character::isISOControl)) {
-            throw new LeagueProblem(400, "Give your league a name of 3 to 30 characters");
+            throw new Refusal(400, "Give your league a name of 3 to 30 characters");
         }
         if (s.pace() == null || s.fillWithAi() == null) {
-            throw new LeagueProblem(400, "Choose when matches are played and whether AI managers may fill in");
+            throw new Refusal(400, "Choose when matches are played and whether AI managers may fill in");
         }
         if (s.meetings() == null || s.meetings() < 1 || s.meetings() > MOST_MEETINGS) {
-            throw new LeagueProblem(400, "Everyone can play everyone 1 to " + MOST_MEETINGS + " times");
+            throw new Refusal(400, "Everyone can play everyone 1 to " + MOST_MEETINGS + " times");
         }
         int size = s.fillWithAi() ? s.size() == null ? 0 : s.size() : MOST;
         if (size < FEWEST || size > MOST || size % 2 != 0) {
-            throw new LeagueProblem(400, "A league has an even number of places, from " + FEWEST + " to " + MOST);
+            throw new Refusal(400, "A league has an even number of places, from " + FEWEST + " to " + MOST);
         }
         if (size < members) {
-            throw new LeagueProblem(409, members + " managers have already joined, so it can't be smaller than that");
+            throw new Refusal(409, members + " managers have already joined, so it can't be smaller than that");
         }
         league.configure(name, size, s.fillWithAi(), s.pace(), s.meetings());
     }
@@ -174,14 +174,14 @@ public class PrivateLeagueService {
         String code = typed == null ? "" : typed.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
         return change(me, () -> {
             PrivateLeague league = privateLeagueRepository.findByCode(code)
-                    .orElseThrow(() -> new LeagueProblem(404, "No league has that code. Check it with whoever sent it"));
+                    .orElseThrow(() -> new Refusal(404, "No league has that code. Check it with whoever sent it"));
             List<PrivateMember> members = memberRepository.findByLeague(league.getId());
             if (members.stream().anyMatch(m -> m.getSquad().getId().equals(me.getId()))) {
                 return league;
             }
             checkCanJoinAnother(me);
             if (members.size() >= league.getSize()) {
-                throw new LeagueProblem(409, league.getName() + " is full");
+                throw new Refusal(409, league.getName() + " is full");
             }
             memberRepository.save(new PrivateMember(league, me));
             running(league).flatMap(seasonService::middleAiPlace).ifPresent(place -> {
@@ -194,10 +194,10 @@ public class PrivateLeagueService {
 
     private void checkCanJoinAnother(Squad me) {
         if (!seasonService.hasFullXI(me)) {
-            throw new LeagueProblem(409, "Pick a full starting XI first");
+            throw new Refusal(409, "Pick a full starting XI first");
         }
         if (memberRepository.findLeagues(me.getId()).size() >= LEAGUES_PER_MANAGER) {
-            throw new LeagueProblem(409, "You can be in " + LEAGUES_PER_MANAGER + " private leagues at once. Leave one first");
+            throw new Refusal(409, "You can be in " + LEAGUES_PER_MANAGER + " private leagues at once. Leave one first");
         }
     }
 
@@ -211,7 +211,7 @@ public class PrivateLeagueService {
             PrivateLeague league = leaving ? joined(me, id) : owned(me, id);
             List<PrivateMember> members = memberRepository.findByLeague(id);
             PrivateMember member = members.stream().filter(m -> m.getSquad().getId().equals(squadId)).findFirst()
-                    .orElseThrow(() -> new LeagueProblem(404, "That manager isn't in this league"));
+                    .orElseThrow(() -> new Refusal(404, "That manager isn't in this league"));
             memberRepository.delete(member);
             Optional<League> season = running(league);
             if (members.size() == 1) {
@@ -225,7 +225,7 @@ public class PrivateLeagueService {
                 return null;
             }
             season.flatMap(s -> placeOf(s, squadId)).ifPresent(place -> {
-                List<Squad> ai = leagueAiService.take(playingIn(place.getLeague()), null, 1);
+                List<Squad> ai = leagueAiService.take(placeRepository.squadIdsInLeague(place.getLeague().getId()), null, 1);
                 place.setSquad(ai.get(0));
                 placeRepository.save(place);
             });
@@ -245,7 +245,7 @@ public class PrivateLeagueService {
         return change(me, () -> {
             PrivateLeague league = owned(me, id);
             if (running(league).isPresent()) {
-                throw new LeagueProblem(409, "This season has already started");
+                throw new Refusal(409, "This season has already started");
             }
             List<Squad> managers = new ArrayList<>(memberRepository.findByLeague(id).stream().map(PrivateMember::getSquad).toList());
             if (league.isFillWithAi()) {
@@ -253,16 +253,12 @@ public class PrivateLeagueService {
                 managers.addAll(leagueAiService.take(members, null, league.getSize() - managers.size()));
             }
             if (managers.size() < 2) {
-                throw new LeagueProblem(409, "It takes at least two managers. Share the code, or let AI managers fill the empty places");
+                throw new Refusal(409, "It takes at least two managers. Share the code, or let AI managers fill the empty places");
             }
             Collections.shuffle(managers, random);
             int number = leagueRepository.findFirstByPrivateLeagueIdOrderByNumberDesc(id).map(League::getNumber).orElse(0) + 1;
             League season = leagueRepository.save(new League(league, number));
-            List<LeaguePlace> places = new ArrayList<>();
-            for (int slot = 0; slot < managers.size(); slot++) {
-                places.add(new LeaguePlace(season, slot, managers.get(slot)));
-            }
-            placeRepository.saveAll(places);
+            List<LeaguePlace> places = placeRepository.saveAll(FixtureList.places(season, managers));
             fixtureRepository.saveAll(schedule(season, places, league, OffsetDateTime.now()));
             return league;
         });
@@ -270,32 +266,17 @@ public class PrivateLeagueService {
 
     private List<LeagueFixture> schedule(League season, List<LeaguePlace> places, PrivateLeague league, OffsetDateTime now) {
         int rounds = league.getMeetings() * FixtureList.roundsToMeetAll(places.size());
-        List<LeagueFixture> fixtures = new ArrayList<>();
         if (league.getPace() == Pace.EVENING) {
-            ZonedDateTime first = firstEvening(now);
-            for (int round = 0; round < rounds; round++) {
-                for (FixtureList.Pairing p : FixtureList.round(round, places.size())) {
-                    fixtures.add(new LeagueFixture(season, round + 1, first.plusDays(round).toOffsetDateTime(),
-                            places.get(p.home()), places.get(p.away())));
-                }
-            }
-            return fixtures;
+            return FixtureList.byEvening(season, places, rounds, firstEvening(now));
         }
-        List<Integer> gameweeks = leagueService.gameweeks().values().stream().filter(w -> w.firstKickoff().isAfter(now))
+        List<Integer> gameweeks = realFixtureRepository.gameweekWindows().values().stream().filter(w -> w.firstKickoff().isAfter(now))
                 .sorted(Comparator.comparing(GameweekWindow::gameweek)).map(GameweekWindow::gameweek).toList();
         int needed = (rounds + 1) / FixtureList.ROUNDS_PER_GAMEWEEK;
         if (needed > gameweeks.size()) {
-            throw new LeagueProblem(409, "This season needs " + needed + " gameweeks, but the Premier League has "
+            throw new Refusal(409, "This season needs " + needed + " gameweeks, but the Premier League has "
                     + (gameweeks.isEmpty() ? "none" : "only " + gameweeks.size()) + " left. Play each other fewer times, or every evening");
         }
-        for (int round = 0; round < rounds; round++) {
-            MatchType type = MatchType.values()[round % FixtureList.ROUNDS_PER_GAMEWEEK];
-            for (FixtureList.Pairing p : FixtureList.round(round, places.size())) {
-                fixtures.add(new LeagueFixture(season, gameweeks.get(round / FixtureList.ROUNDS_PER_GAMEWEEK), type,
-                        places.get(p.home()), places.get(p.away())));
-            }
-        }
-        return fixtures;
+        return FixtureList.byGameweek(season, places, rounds, gameweeks::get);
     }
 
     /** 8pm in Britain tomorrow: a day's notice. */
@@ -314,19 +295,19 @@ public class PrivateLeagueService {
 
     private View change(Squad me, Supplier<PrivateLeague> change) {
         PrivateLeague league = seasonService.exclusively(change);
-        return view(league, me, leagueService.gameweeks());
+        return view(league, me, realFixtureRepository.gameweekWindows());
     }
 
     /** Someone who isn't a member can't tell this from a league that doesn't exist. */
     private PrivateLeague joined(Squad me, Long id) {
         return memberRepository.findLeagues(me.getId()).stream().filter(l -> l.getId().equals(id)).findFirst()
-                .orElseThrow(() -> new LeagueProblem(404, "League not found"));
+                .orElseThrow(() -> new Refusal(404, "League not found"));
     }
 
     private PrivateLeague owned(Squad me, Long id) {
         PrivateLeague league = joined(me, id);
         if (!league.getOwner().getId().equals(me.getId())) {
-            throw new LeagueProblem(403, "Only the manager who runs this league can do that");
+            throw new Refusal(403, "Only the manager who runs this league can do that");
         }
         return league;
     }
@@ -337,10 +318,6 @@ public class PrivateLeagueService {
 
     private Optional<LeaguePlace> placeOf(League season, Long squadId) {
         return placeRepository.findByLeague(season.getId()).stream().filter(p -> p.getSquad().getId().equals(squadId)).findFirst();
-    }
-
-    private Set<Long> playingIn(League season) {
-        return placeRepository.findByLeague(season.getId()).stream().map(p -> p.getSquad().getId()).collect(Collectors.toSet());
     }
 
     private String newCode() {

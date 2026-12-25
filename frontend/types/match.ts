@@ -19,7 +19,6 @@ export interface Match {
   homeSquad: MatchSquad;
   awaySquad: MatchSquad;
   /** false for a friendly */
-  league: boolean;
   /** squad whose manager started the friendly; null for league matches, which nobody starts, and for old matches */
   initiatedBySquadId: number | null;
   /** null for friendlies and for matches from the old league */

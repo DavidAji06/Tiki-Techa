@@ -1,6 +1,8 @@
 package com.tikitecha.backend.repository;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +19,16 @@ public interface LeaguePlaceRepository extends JpaRepository<LeaguePlace, Long> 
     @Query("select p from LeaguePlace p join fetch p.league l join fetch l.season s join fetch p.squad q join fetch q.user "
             + "where s.id = :seasonId and l.colours is not null order by p.id")
     List<LeaguePlace> findBySeason(@Param("seasonId") Long seasonId);
+
+    /** The squads with a place in one of the season's colour leagues. */
+    default Set<Long> squadIdsInSeason(Long seasonId) {
+        return findBySeason(seasonId).stream().map(p -> p.getSquad().getId()).collect(Collectors.toSet());
+    }
+
+    /** The squads with a place in the league. */
+    default Set<Long> squadIdsInLeague(Long leagueId) {
+        return findByLeague(leagueId).stream().map(p -> p.getSquad().getId()).collect(Collectors.toSet());
+    }
 
     /** Every place in a season that isn't over, colour and private leagues alike. */
     @Query("select p from LeaguePlace p join fetch p.league l left join fetch l.season s join fetch p.squad q join fetch q.user "

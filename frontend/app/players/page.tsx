@@ -36,7 +36,7 @@ const GROUP_HINT: Record<Group, string> = {
 const EMPTY = { search: "", position: "", team: "", max: "", affordable: false, group: "all" as Group, sort: "points" as SortKey };
 
 export default function MarketPage() {
-  const { token, demo, ready, authFetch } = useAuth();
+  const { token, ready, authFetch } = useAuth();
   const { state, reload } = useClub();
   const [players, setPlayers] = useState<Player[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -61,33 +61,33 @@ export default function MarketPage() {
   useEffect(() => {
     if (!ready || loading) return;
     let cancelled = false;
-    // public endpoint: visitors can browse, so a plain fetch is enough outside the demo
-    (demo ? authFetch(apiUrl("/api/players")) : fetch(apiUrl("/api/players")))
+    // public endpoint: visitors can browse before logging in
+    fetch(apiUrl("/api/players"))
       .then((res) => { if (!res.ok) throw new Error(); return res.json(); })
       .then((data) => { if (!cancelled) { setPlayers(data); setFailed(false); } })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
-  }, [ready, loading, demo, authFetch, attempt, pulse]);
+  }, [ready, loading, attempt, pulse]);
 
   // the extras below are only for show, so if they can't be loaded the market works without them
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
-    (demo ? authFetch(apiUrl("/api/players/form")) : fetch(apiUrl("/api/players/form")))
+    fetch(apiUrl("/api/players/form"))
       .then((res) => (res.ok ? res.json() : [])).then((rows: PlayerForm[]) => { if (!cancelled) setForm(new Map(rows.map((f) => [f.playerId, f]))); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [ready, demo, authFetch]);
+  }, [ready]);
 
   useEffect(() => {
     if (selected === null) return;
     let cancelled = false;
     const url = apiUrl(`/api/players/gameweeks?ids=${selected}`);
-    (demo ? authFetch(url) : fetch(url))
+    fetch(url)
       .then((res) => (res.ok ? res.json() : [])).then((rows) => { if (!cancelled) setWeeks({ id: selected, rows }); }).catch(() => {});
     const close = (e: KeyboardEvent) => { if (e.key === "Escape") setSelected(null); };
     window.addEventListener("keydown", close);
     return () => { cancelled = true; window.removeEventListener("keydown", close); };
-  }, [selected, demo, authFetch]);
+  }, [selected]);
 
   const set = (patch: Partial<typeof EMPTY>) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
 

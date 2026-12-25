@@ -55,7 +55,7 @@ export default function Versus({ club, me, opponent, onDecide }: {
     <div className="relative flex min-h-full w-full flex-col justify-center overflow-clip px-4 pt-6 sm:px-8 sm:pb-6">
       <Backdrop left={left.name} right={right.name} />
       <div className="relative mx-auto w-full max-w-5xl">
-        <div className="text-center"><Kind match={{ type: null, league: false }} /></div>
+        <div className="text-center"><Kind match={{ type: null }} /></div>
         <FaceOff left={left} right={right} />
         <Formations left={left.xi} right={right.xi} />
 

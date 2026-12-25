@@ -62,7 +62,7 @@ function PickFirst() {
 export default function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { token, username, demo, ready, logout } = useAuth();
+  const { token, username, ready, logout } = useAuth();
   const { state } = useClub();
   const { colours } = useAccount();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -115,7 +115,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="mt-2 flex items-center gap-1">
-            <button onClick={signOut} className="btn btn-quiet btn-small flex-1">{demo ? "Leave demo" : "Log out"}</button>
+            <button onClick={signOut} className="btn btn-quiet btn-small flex-1">Log out</button>
             <ThemeButton />
           </div>
         </div>
@@ -125,11 +125,6 @@ export default function Shell({ children }: { children: ReactNode }) {
         <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 lg:hidden">
           <Wordmark /><ThemeButton />
         </header>
-        {demo && (
-          <p className="border-b border-line bg-raised px-4 py-2 text-sm sm:px-6 lg:px-8">
-            You&apos;re in the demo club. The players and rivals are invented, and nothing is saved to the server.
-          </p>
-        )}
         <main id="content" tabIndex={-1} className="outline-none">{colours === null ? <PickFirst /> : children}</main>
       </div>
 
@@ -139,7 +134,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             {NAV.slice(5).map((n) => (
               <Link key={n.href} href={n.href} onClick={() => setMoreOpen(false)} className="flex min-h-12 items-center gap-3 rounded-md px-3 font-semibold hover:bg-raised"><Icon name={n.icon} />{n.label}</Link>
             ))}
-            <button onClick={signOut} className="btn btn-quiet mt-2 w-full">{demo ? "Leave demo" : "Log out"}</button>
+            <button onClick={signOut} className="btn btn-quiet mt-2 w-full">Log out</button>
           </div>
         </div>
       )}

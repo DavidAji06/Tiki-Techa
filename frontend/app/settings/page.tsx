@@ -5,12 +5,10 @@ import ClubGate from "@/components/ClubGate";
 import ChooseColours from "@/components/ChooseColours";
 import { Page, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
-import { useClub } from "@/context/ClubContext";
 import { clickPoint, setTheme, useTheme } from "@/lib/theme";
 
 export default function SettingsPage() {
-  const { username, demo, logout } = useAuth();
-  const { reload } = useClub();
+  const { username, logout } = useAuth();
   const theme = useTheme();
   const router = useRouter();
   return (
@@ -32,8 +30,7 @@ export default function SettingsPage() {
             <Panel title="Account">
               <p className="mb-4 text-dim">Signed in as <strong className="text-ink">{username}</strong></p>
               <div className="flex flex-wrap gap-2">
-                {demo && <button className="btn btn-quiet" onClick={async () => { (await import("@/lib/demo")).resetDemo(); await reload(); router.push("/"); }}>Restart demo</button>}
-                <button className="btn btn-danger" onClick={() => { logout(); router.push("/"); }}>{demo ? "Leave demo" : "Log out"}</button>
+                <button className="btn btn-danger" onClick={() => { logout(); router.push("/"); }}>Log out</button>
               </div>
             </Panel>
           </div>

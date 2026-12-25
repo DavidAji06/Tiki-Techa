@@ -2,7 +2,9 @@ package com.tikitecha.backend.repository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -25,4 +27,9 @@ public interface FixtureRepository extends JpaRepository<Fixture, Integer> {
             + "sum(case when f.finished = true then 0L else 1L end)) from Fixture f "
             + "where f.gameweek is not null and f.kickoffTime is not null group by f.gameweek order by f.gameweek")
     List<GameweekWindow> findGameweeks();
+
+    /** findGameweeks, by gameweek number. */
+    default Map<Integer, GameweekWindow> gameweekWindows() {
+        return findGameweeks().stream().collect(Collectors.toMap(GameweekWindow::gameweek, w -> w));
+    }
 }

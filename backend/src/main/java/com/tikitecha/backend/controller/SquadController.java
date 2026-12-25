@@ -9,7 +9,6 @@ import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,26 +26,22 @@ import com.tikitecha.backend.model.SquadPlayer;
 import com.tikitecha.backend.model.User;
 import com.tikitecha.backend.repository.SquadPlayerRepository;
 import com.tikitecha.backend.repository.SquadRepository;
-import com.tikitecha.backend.repository.UserRepository;
 import com.tikitecha.backend.service.AiManagerService;
 import com.tikitecha.backend.service.LineupRules;
 import com.tikitecha.backend.service.MatchService;
 import com.tikitecha.backend.service.SeasonService;
 import com.tikitecha.backend.service.TransferService;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/squads")
 public class SquadController {
 
     private final SquadRepository squadRepository;
-    private final UserRepository userRepository;
     private final SquadPlayerRepository squadPlayerRepository;
     private final TransferService transferService;
-
     private final AiManagerService aiManagerService;
     private final SeasonService seasonService;
+    private final CurrentUser currentUser;
 
     /** One row of the opponent list. inLeagues marks the AI managers who fill the leagues rather than offer friendlies. The ratings are those of the saved XI, 0 if it isn't ready to play. */
     public record SquadSummary(Long id, String username, Colours colours, boolean ai, boolean inLeagues, AiDifficulty difficulty, int playerCount,
@@ -56,24 +51,20 @@ public class SquadController {
     public record SquadDetail(SquadSummary summary, List<SquadMember> players) {}
     public record SquadMember(Player player, boolean starting, boolean captain) {}
 
-    public SquadController(SquadRepository squadRepository, UserRepository userRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService, AiManagerService aiManagerService, SeasonService seasonService) {
+    public SquadController(SquadRepository squadRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService,
+                           AiManagerService aiManagerService, SeasonService seasonService, CurrentUser currentUser) {
         this.squadRepository = squadRepository;
-        this.userRepository = userRepository;
         this.squadPlayerRepository = squadPlayerRepository;
         this.transferService = transferService;
         this.aiManagerService = aiManagerService;
         this.seasonService = seasonService;
+        this.currentUser = currentUser;
     }
 
     @PostMapping
-    public ResponseEntity<?> createSquad() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        String username = authentication.getName();
-
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
-
-        if (squadRepository.findSquadByUserId(user.getId()).isPresent()) {
+    public ResponseEntity<?> createSquad(Authentication authentication) {
+        User user = currentUser.user(authentication);
+        if (squadRepository.findByUserId(user.getId()).isPresent()) {
             return ResponseEntity.status(409).body("Squad already exists for this user");
         }
 
@@ -124,15 +115,10 @@ public class SquadController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<?> getMySquad() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        String username = authentication.getName();
-
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
-
-        Squad squad = squadRepository.findSquadByUserId(user.getId())
-                .orElse(null);
+    public ResponseEntity<?> getMySquad(Authentication authentication) {
+        // the user first: a token for a deleted account is a 401, not a missing squad
+        User user = currentUser.user(authentication);
+        Squad squad = squadRepository.findByUserId(user.getId()).orElse(null);
 
         if (squad == null) {
             return ResponseEntity.status(404).body("No squad found for this user");
@@ -148,19 +134,9 @@ public class SquadController {
     }
     
     @PatchMapping("/lineup")
-    public ResponseEntity<?> setLineup(@RequestBody SetLineupRequest request) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        String username = authentication.getName();
-
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user not found"));
-
-        try {
-            transferService.setLineup(user.getId(), request.getStartingPlayerIds(), request.getCaptainId());
-            seasonService.placeNewManagers(); // a first full XI earns a place in the league
-            return ResponseEntity.ok("Lineup updated successfully");
-        } catch (IllegalStateException | IllegalArgumentException e) {
-            return ResponseEntity.status(400).body(e.getMessage());
-        }
+    public ResponseEntity<?> setLineup(@RequestBody SetLineupRequest request, Authentication authentication) {
+        transferService.setLineup(currentUser.user(authentication).getId(), request.getStartingPlayerIds(), request.getCaptainId());
+        seasonService.placeNewManagers(); // a first full XI earns a place in the league
+        return ResponseEntity.ok("Lineup updated successfully");
     }
 }

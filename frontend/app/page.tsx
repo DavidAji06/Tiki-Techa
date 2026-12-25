@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useChosenAi } from "@/components/AiPicker";
 import ClubGate, { CreateSquad } from "@/components/ClubGate";
@@ -22,7 +21,6 @@ import { useAuth } from "@/context/AuthContext";
 import { Club, useClub } from "@/context/ClubContext";
 import { formatPrice } from "@/lib/api";
 import { COLOURS, COLOUR_KEYS } from "@/lib/colours";
-import { DEMO_TOKEN } from "@/lib/demoToken";
 import { fromMySide, startedByMe, streak } from "@/lib/match";
 import { MATCH_TYPES } from "@/lib/matchTypes";
 import { milestones } from "@/lib/milestones";
@@ -52,8 +50,6 @@ const EXAMPLE: Player[] = ([[4, "ARS", "Striker"], [4, "NEW", "Striker"], [3, "L
 }));
 
 function Landing() {
-  const { login } = useAuth();
-  const router = useRouter();
   const momentum = useMomentum<number>();
   return (
     <div className="mx-auto grid max-w-[84rem] items-center gap-10 px-4 pb-16 pt-6 sm:px-8 lg:min-h-[calc(100dvh-5rem)] lg:grid-cols-[1fr_1.05fr]">
@@ -64,7 +60,6 @@ function Landing() {
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link href="/register" className="btn">Start a club</Link>
-          <button className="btn btn-quiet" onClick={() => { login(DEMO_TOKEN); router.push("/"); }}>Try the demo club</button>
         </div>
         <ul className="mt-10 flex flex-wrap gap-x-6 gap-y-3">
           {COLOUR_KEYS.map((c) => <li key={c} data-colours={c} className="flex items-center gap-2 font-display text-2xl font-bold text-turf"><ColoursBadge colours={c} size={34} />{COLOURS[c].name}</li>)}

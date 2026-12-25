@@ -4,7 +4,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
@@ -98,7 +97,7 @@ public class LeagueService {
      * side's first division. Empty if this manager has no colours yet, or no season has been opened.
      */
     public Optional<LeagueInfo> leagueOf(Squad squad) {
-        Map<Integer, GameweekWindow> gameweeks = gameweeks();
+        Map<Integer, GameweekWindow> gameweeks = realFixtureRepository.gameweekWindows();
         Colours colours = squad.getUser().getColours();
         List<LeaguePlace> history = placeRepository.findHistory(squad.getId());
         Optional<LeaguePlace> current = placeRepository.findCurrent(squad.getId()).stream().findFirst();
@@ -161,10 +160,6 @@ public class LeagueService {
                         .reduce((first, last) -> last));
     }
 
-    Map<Integer, GameweekWindow> gameweeks() {
-        return realFixtureRepository.findGameweeks().stream().collect(Collectors.toMap(GameweekWindow::gameweek, w -> w));
-    }
-
     static FixtureInfo info(LeagueFixture f, LeaguePlace mine, Map<Integer, GameweekWindow> gameweeks) {
         boolean home = f.getHome().getId().equals(mine.getId());
         Squad opponent = (home ? f.getAway() : f.getHome()).getSquad();
@@ -184,7 +179,7 @@ public class LeagueService {
 
     /** Both sides of one of my fixtures, with the number that counts for each starter. Empty if it isn't mine. */
     public Optional<Preview> preview(Squad squad, Long fixtureId) {
-        return mine(squad, fixtureId).map(m -> new Preview(info(m.fixture(), m.place(), gameweeks()),
+        return mine(squad, fixtureId).map(m -> new Preview(info(m.fixture(), m.place(), realFixtureRepository.gameweekWindows()),
                 side(m.fixture(), m.fixture().getHome()), side(m.fixture(), m.fixture().getAway())));
     }
 
@@ -195,7 +190,7 @@ public class LeagueService {
             return false;
         }
         LeagueFixture fixture = found.get().fixture();
-        OffsetDateTime deadline = deadline(fixture, gameweeks());
+        OffsetDateTime deadline = deadline(fixture, realFixtureRepository.gameweekWindows());
         if (fixture.isLocked() || deadline != null && !deadline.isAfter(OffsetDateTime.now())) {
             throw new IllegalStateException("The deadline has passed, so this game plan can't change");
         }

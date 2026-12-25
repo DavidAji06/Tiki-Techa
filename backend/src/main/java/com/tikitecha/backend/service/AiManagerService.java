@@ -12,7 +12,6 @@ import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -43,20 +42,17 @@ public class AiManagerService {
     private final SquadPlayerRepository squadPlayerRepository;
     private final PlayerRepository playerRepository;
     private final TransactionTemplate transactionTemplate;
-    private final String originalUsername;
 
     private LocalDate builtOn;
 
     public AiManagerService(UserRepository userRepository, SquadRepository squadRepository,
                             SquadPlayerRepository squadPlayerRepository, PlayerRepository playerRepository,
-                            PlatformTransactionManager transactionManager,
-                            @Value("${ai.manager.username}") String originalUsername) {
+                            PlatformTransactionManager transactionManager) {
         this.userRepository = userRepository;
         this.squadRepository = squadRepository;
         this.squadPlayerRepository = squadPlayerRepository;
         this.playerRepository = playerRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.originalUsername = originalUsername;
     }
 
     /** Creates or refreshes the AI squads if that hasn't happened today. Call before listing squads. */
@@ -70,26 +66,8 @@ public class AiManagerService {
             log.warn("Not enough players to build the AI squads; run data-pipeline/ingest.py");
             return; // builtOn stays unset, so the next request tries again
         }
-        transactionTemplate.executeWithoutResult(status -> {
-            adoptOriginalAiManager();
-            selections.forEach(this::saveSquad);
-        });
+        transactionTemplate.executeWithoutResult(status -> selections.forEach(this::saveSquad));
         builtOn = today;
-    }
-
-    /**
-     * There used to be a single AI manager, an ordinary account called ai_manager. It becomes the medium
-     * one: its match history is kept, and it can't end up in the league as if it were a person.
-     */
-    private void adoptOriginalAiManager() {
-        Optional<User> original = userRepository.findByUsername(originalUsername);
-        if (original.isEmpty() || userRepository.findByUsername(AiDifficulty.MEDIUM.getUsername()).isPresent()) {
-            return;
-        }
-        User user = original.get();
-        user.setUsername(AiDifficulty.MEDIUM.getUsername());
-        user.disableLogin();
-        userRepository.saveAndFlush(user);
     }
 
     private void saveSquad(AiDifficulty level, AiSquadBuilder.Selection selection) {
@@ -100,7 +78,7 @@ public class AiManagerService {
             log.error("'{}' belongs to a person, so there is no {} AI manager", level.getUsername(), level);
             return;
         }
-        Squad squad = squadRepository.findSquadByUserId(user.getId()).orElseGet(Squad::new);
+        Squad squad = squadRepository.findByUserId(user.getId()).orElseGet(Squad::new);
         squad.setUser(user);
         squad.setAiDifficulty(level);
         save(squad, selection);

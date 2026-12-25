@@ -4,7 +4,7 @@ import Link from "next/link";
 import ClubGate from "@/components/ClubGate";
 import ColoursBadge from "@/components/ColoursBadge";
 import Crest from "@/components/Crest";
-import { DemoSkip, MatchCard } from "@/components/GameweekPanel";
+import { MatchCard } from "@/components/GameweekPanel";
 import Icon from "@/components/Icon";
 import LeagueTable from "@/components/LeagueTable";
 import LeagueTabs from "@/components/LeagueTabs";
@@ -47,7 +47,6 @@ function Rivalry({ club }: { club: Club }) {
           <p className="mt-2 max-w-[64ch] text-dim">Season {current.number}, gameweeks {current.firstGameweek} to {current.lastGameweek}{current.finished && ", is over"}. Which side picks the best XIs? Every gameweek, the real points each manager&apos;s XI scored, averaged for each side.</p>
           {upcoming && <p className="mt-1 text-sm text-dim">Season {upcoming.number} starts with gameweek {upcoming.firstGameweek}. Its table appears here once that gameweek has been counted.</p>}
         </div>
-        {!current.finished && <DemoSkip to="end" />}
       </header>
       <Sides season={current} mine={mine} />
       <Champions season={current} club={club} />
@@ -124,7 +123,6 @@ function PlayOffSection({ season, playOff, club }: { season: SeasonReview; playO
     <section className="mt-6" aria-label="Champions' play-off">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <h2>Season {season.number} play-off</h2>
-        {!playOff.finished && <DemoSkip to="playoff" />}
       </div>
       {winner && (
         <div data-colours={winner.colours} className="panel mb-4 flex flex-wrap items-center gap-x-6 gap-y-4 border-turf p-5 sm:p-7">

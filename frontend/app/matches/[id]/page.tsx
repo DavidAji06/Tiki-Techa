@@ -284,12 +284,12 @@ function Aftermath({ match, club, performances, outcome }: { match: Match; club:
   return (
     <div className="grid gap-4">
       <Panel title={{ W: "You won", D: "You drew", L: "You lost" }[outcome]} action={match.type && <span className="font-display text-2xl font-bold text-turf">{points ? `+${points} ${points === 1 ? "point" : "points"}` : "No points"}</span>}>
-        <p className="text-dim">{match.playOff ? <><Link href="/rivalry" className="link">See the play-off table</Link></> : match.type ? match.privateLeagueId && !league ? "This match was in a private league you've since left." : <>{place > 0 && `You're ${ordinal(place)} in ${league ? league.name : "the league"} now. `}<Link href={league ? `/leagues/${league.id}` : "/league"} className="link">See the table</Link></> : match.league ? "This match was part of the old league, before the sides were formed." : "Friendlies don't affect the league table."}</p>
+        <p className="text-dim">{match.playOff ? <><Link href="/rivalry" className="link">See the play-off table</Link></> : match.type ? match.privateLeagueId && !league ? "This match was in a private league you've since left." : <>{place > 0 && `You're ${ordinal(place)} in ${league ? league.name : "the league"} now. `}<Link href={league ? `/leagues/${league.id}` : "/league"} className="link">See the table</Link></> : "Friendlies don't affect the league table."}</p>
       </Panel>
       <Panel title="Player prices">
         {changes.length ? (
           <ul>{changes.map((c) => <li key={c.player.id} className="flex items-center justify-between gap-4 border-t border-line py-2.5 first:border-t-0"><span className="min-w-0 truncate font-semibold">{c.player.name}</span><Change value={c.change} /></li>)}</ul>
-        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : match.playOff ? "Play-off matches don't move prices." : match.privateLeagueId ? "Private leagues don't move prices." : match.league ? "This match didn't move any prices." : "Friendlies don't move prices."}</p>}
+        ) : <p className="text-dim">{match.pricesUpdated ? performances.length ? "None of your starters' prices changed." : "This match moved player prices." : match.playOff ? "Play-off matches don't move prices." : match.privateLeagueId ? "Private leagues don't move prices." : match.type ? "This match didn't move any prices." : "Friendlies don't move prices."}</p>}
       </Panel>
     </div>
   );

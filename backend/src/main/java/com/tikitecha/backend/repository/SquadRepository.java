@@ -9,10 +9,12 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 public interface SquadRepository extends JpaRepository<Squad, Long> {
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Squad findByUserId(Long userId);
+    Optional<Squad> findByUserId(Long userId);
 
-    Optional<Squad> findSquadByUserId(Long userId);
+    /** Locks the user's squad row (SELECT ... FOR UPDATE), so transfers and lineup changes happen one at a time. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Squad s where s.user.id = :userId")
+    Optional<Squad> findByUserIdForUpdate(@Param("userId") Long userId);
 
     Optional<Squad> findByUserUsername(String username);
 

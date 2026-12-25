@@ -6,7 +6,7 @@ import { ReactNode, useState } from "react";
 import ClubGate from "@/components/ClubGate";
 import Crest from "@/components/Crest";
 import FixtureRows from "@/components/FixtureRows";
-import { DemoSkip, MatchCard } from "@/components/GameweekPanel";
+import { MatchCard } from "@/components/GameweekPanel";
 import Icon from "@/components/Icon";
 import LeagueForm from "@/components/LeagueForm";
 import LeagueTable from "@/components/LeagueTable";
@@ -105,7 +105,7 @@ function Season({ league: l, club }: { league: PrivateLeague; club: Club }) {
   const shown = all ? season.fixtures : season.fixtures.filter((f) => Math.abs(f.gameweek - (next ?? season.fixtures[at - 1])?.gameweek) <= 2);
   return (
     <Page>
-      <Header league={l} action={<div className="flex flex-wrap gap-2"><DemoSkip eveningLeague={evening ? l.id : undefined} />{next && !next.locked && <Link href="/squad" className="btn">Set my XI</Link>}</div>}>
+      <Header league={l} action={<div className="flex flex-wrap gap-2">{next && !next.locked && <Link href="/squad" className="btn">Set my XI</Link>}</div>}>
         Season {season.number}{next && `, ${roundName(next, l).toLowerCase()}`}. {!season.joined ? "It started before you joined, so you play from the next one."
           : !next ? "You've played all your matches. The champion is crowned after everyone else's."
           : next.locked ? "Both teams are locked in. Changes you make now count from the next match."

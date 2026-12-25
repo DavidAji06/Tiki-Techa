@@ -1,7 +1,5 @@
 package com.tikitecha.backend.controller;
 
-import java.util.function.Function;
-
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,8 +11,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.tikitecha.backend.dto.GamePlanRequest;
 import com.tikitecha.backend.model.Squad;
-import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.service.LeagueService;
+import com.tikitecha.backend.service.Refusal;
 
 /** The authenticated user's colour league. Its matches play themselves, so there is nothing here to start one. */
 @RestController
@@ -22,48 +20,47 @@ import com.tikitecha.backend.service.LeagueService;
 public class LeagueController {
 
     private final LeagueService leagueService;
-    private final SquadRepository squadRepository;
+    private final CurrentUser currentUser;
 
-    public LeagueController(LeagueService leagueService, SquadRepository squadRepository) {
+    public LeagueController(LeagueService leagueService, CurrentUser currentUser) {
         this.leagueService = leagueService;
-        this.squadRepository = squadRepository;
+        this.currentUser = currentUser;
     }
 
     /** The season, the standings and all of the user's fixtures. */
     @GetMapping
-    public ResponseEntity<?> league(Authentication authentication) {
-        return withSquad(authentication, squad -> leagueService.leagueOf(squad)
-                .<ResponseEntity<?>>map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.status(404).body("There's no league season at the moment")));
+    public LeagueService.LeagueInfo league(Authentication authentication) {
+        return leagueService.leagueOf(squad(authentication))
+                .orElseThrow(() -> new Refusal(404, "There's no league season at the moment"));
     }
 
     /** Both sides of one of the user's fixtures. Anyone else's is a 404. */
     @GetMapping("/fixtures/{id}")
-    public ResponseEntity<?> preview(@PathVariable Long id, Authentication authentication) {
-        return withSquad(authentication, squad -> leagueService.preview(squad, id)
-                .<ResponseEntity<?>>map(ResponseEntity::ok).orElseGet(LeagueController::noFixture));
+    public LeagueService.Preview preview(@PathVariable Long id, Authentication authentication) {
+        return leagueService.preview(squad(authentication), id).orElseThrow(LeagueController::noFixture);
     }
 
     @PutMapping("/fixtures/{id}/plan")
-    public ResponseEntity<?> choosePlan(@PathVariable Long id, @RequestBody GamePlanRequest request, Authentication authentication) {
+    public ResponseEntity<String> choosePlan(@PathVariable Long id, @RequestBody GamePlanRequest request, Authentication authentication) {
         if (request.plan() == null) {
-            return ResponseEntity.status(400).body("Pick a game plan: attack, balanced or defend");
+            throw new Refusal(400, "Pick a game plan: attack, balanced or defend");
         }
-        return withSquad(authentication, squad -> {
-            try {
-                return leagueService.choosePlan(squad, id, request.plan()) ? ResponseEntity.ok("Game plan saved") : noFixture();
-            } catch (IllegalStateException e) {
-                return ResponseEntity.status(409).body(e.getMessage());
+        Squad squad = squad(authentication);
+        try {
+            if (!leagueService.choosePlan(squad, id, request.plan())) {
+                throw noFixture();
             }
-        });
+        } catch (IllegalStateException e) {
+            throw new Refusal(409, e.getMessage());
+        }
+        return ResponseEntity.ok("Game plan saved");
     }
 
-    private ResponseEntity<?> withSquad(Authentication authentication, Function<Squad, ResponseEntity<?>> answer) {
-        return squadRepository.findByUserUsername(authentication.getName()).<ResponseEntity<?>>map(answer)
-                .orElseGet(() -> ResponseEntity.status(404).body("No squad found for this user"));
+    private Squad squad(Authentication authentication) {
+        return currentUser.squad(authentication, 404, "No squad found for this user");
     }
 
-    private static ResponseEntity<?> noFixture() {
-        return ResponseEntity.status(404).body("Fixture not found");
+    private static Refusal noFixture() {
+        return new Refusal(404, "Fixture not found");
     }
 }

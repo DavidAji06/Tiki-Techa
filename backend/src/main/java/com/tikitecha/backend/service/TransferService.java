@@ -29,14 +29,16 @@ public class TransferService {
         this.transactionRepository = transactionRepository;
     }
 
+    /** The user's squad, locked for the rest of the transaction so their transfers happen one at a time. */
+    private Squad lockSquad(Long userId) {
+        return squadRepository.findByUserIdForUpdate(userId)
+                .orElseThrow(() -> new IllegalStateException("No squad found for this user"));
+    }
+
     @Transactional
     public void buyPlayer(Long userId, Integer playerId) {
 
-        // find the user's squad — acquires the pessimistic lock
-        Squad squad = squadRepository.findByUserId(userId);
-        if (squad == null) {
-            throw new IllegalStateException("No squad found for this user");
-        }
+        Squad squad = lockSquad(userId);
 
         // find player being bought
         Player player = playerRepository.findById(playerId)
@@ -106,11 +108,7 @@ public class TransferService {
 
     @Transactional
     public void sellPlayer(Long userId, Integer playerId) {
-        // find the user's squad — acquires the pessimistic lock
-        Squad squad = squadRepository.findByUserId(userId);
-        if (squad == null) {
-            throw new IllegalStateException("No squad found for this user");
-        }
+        Squad squad = lockSquad(userId);
 
         // find the player in the squad
         SquadPlayer squadPlayer = squadPlayerRepository.findBySquadIdAndPlayerId(squad.getId(), playerId);
@@ -140,10 +138,7 @@ public class TransferService {
 
     @Transactional
     public void setLineup(Long userId, List<Integer> startingPlayerIds, Integer captainId) {
-        Squad squad = squadRepository.findByUserId(userId);
-        if (squad == null) {
-            throw new IllegalStateException("No squad found for this user");
-        }
+        Squad squad = lockSquad(userId);
 
         if (startingPlayerIds == null || startingPlayerIds.contains(null)) {
             throw new IllegalArgumentException("startingPlayerIds must be a list of player ids");

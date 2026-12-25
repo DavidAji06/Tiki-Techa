@@ -86,7 +86,7 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 **AI Managers**
 - Four AI managers to choose from (Easy, Medium, Hard, Expert), each with a real 15-player squad under the same rules as users: £100m, position limits and at most 3 players per club
 - `AiSquadBuilder` picks the squads from current player stats. Expert is the strongest squad it can find for the budget; the other levels aim for 88%, 70% and 45% of its ratings. They are created on first use and rebuilt once a day, so they can't go stale as real form changes
-- The AI accounts can't be logged in to, and usernames starting `ai_` are reserved. The original `ai_manager` account becomes the medium level, keeping its match history
+- The AI accounts can't be logged in to, and usernames starting `ai_` are reserved.
 - Deterministic weakness-scouting: before kickoff the AI compares the user's attack and defense ratings, then presses forward against a weak defense or sits back against a weak attack. The boost grows with the level, and Easy doesn't adapt at all
 - Friendlies against them are practice: they never earn league points or move prices
 - `GET /api/matches/vs-ai/benchmark` runs N simulations against a chosen AI and returns a win/draw/loss tally
@@ -136,7 +136,6 @@ On the frontend, a shared `AuthContext` (React Context) holds the JWT and expose
 - **After the match**: the winner's colours take over the scoreboard, with goalscorers, player of the match, top ratings and price changes
 - **Movement with a meaning**: league rows, form and prices animate from what you last saw to what is true now (`lib/seen.ts`), and open pages refresh every minute so other managers' results show up by themselves. The date of the next real gameweek is shown on the Club and Fixtures pages
 - **Squad cards**: borders by position (colours checked for colour-blind readers and always labelled), markers for the captain and in-form players (five or more points a week over the last five), and a side panel with stats, price and recent points
-- **Demo club**: "Try the demo club" on the front page runs the whole interface in the browser with invented players (`lib/demo.ts`), with no backend needed
 - Guided home page (step-by-step progress from creating a squad to playing), player search/filter/sort with in-squad and affordability markers, squad page with live formation checks and price changes since purchase, opponent picker and AI match/benchmark on the matches page, match history, and a transfer history page
 - Backend URL configurable through `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8080`)
 

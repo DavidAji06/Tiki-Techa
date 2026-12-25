@@ -1,13 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import Crest from "@/components/Crest";
 import { AiTag, PlanPicker, TypeTag } from "@/components/MatchType";
 import { OutcomeMark } from "@/components/ui";
-import { useAuth } from "@/context/AuthContext";
-import { Club, useClub } from "@/context/ClubContext";
-import { apiUrl } from "@/lib/api";
+import { Club } from "@/context/ClubContext";
 import { MATCH_TYPES, deadlineText, fixtureResult, kickOffText } from "@/lib/matchTypes";
 import { ordinal } from "@/lib/positions";
 import { League, LeagueFixture, LeagueRow } from "@/types/league";
@@ -28,7 +25,7 @@ export default function GameweekPanel({ club, league }: { club: Club; league: Le
               : <>{before && `Season ${league.season.number} starts here. `}Set your XI, captain and game plans by <time dateTime={open.deadline ?? undefined} className="font-semibold text-ink">{open.deadline ? deadlineText(open.deadline) : "the first kick-off"}</time>. The matches play themselves.</>}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2"><DemoSkip /><Link href="/squad" className="btn">Set my XI</Link></div>
+        <Link href="/squad" className="btn">Set my XI</Link>
       </header>
       <div className="grid border-t border-line md:grid-cols-2">
         {pair.map((f, i) => <MatchCard key={f.id} fixture={f} club={club} table={league.table} className={i ? "border-line max-md:border-t md:border-l" : ""} />)}
@@ -68,13 +65,4 @@ export function MatchCard({ fixture: f, club, table, className = "" }: { fixture
       )}
     </article>
   );
-}
-
-/** Nothing happens by itself in the demo, so visitors move its clock on. A league that plays every evening has a clock of its own, and so has the play-off. */
-export function DemoSkip({ eveningLeague, to }: { eveningLeague?: number; to?: "end" | "playoff" }) {
-  const { demo, authFetch } = useAuth();
-  const { reload } = useClub();
-  const [busy, setBusy] = useState(false);
-  if (!demo) return null;
-  return <button className="btn btn-quiet" disabled={busy} onClick={async () => { setBusy(true); await authFetch(apiUrl(`/api/demo/skip${eveningLeague ? `?league=${eveningLeague}` : to ? `?to=${to}` : ""}`), { method: "POST" }); await reload(); setBusy(false); }}>{to === "end" ? "Skip to the end of the season" : "Skip ahead"}</button>;
 }

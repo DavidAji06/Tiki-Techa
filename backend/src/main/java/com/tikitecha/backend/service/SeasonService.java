@@ -3,7 +3,6 @@ package com.tikitecha.backend.service;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -14,6 +13,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -96,8 +96,7 @@ public class SeasonService {
 
     /** Does whatever is due. Called every half minute. */
     public synchronized void run(OffsetDateTime now) {
-        Map<Integer, GameweekWindow> gameweeks = realFixtureRepository.findGameweeks().stream()
-                .collect(Collectors.toMap(GameweekWindow::gameweek, w -> w));
+        Map<Integer, GameweekWindow> gameweeks = realFixtureRepository.gameweekWindows();
         // deadlines first: whoever takes a place after this moment starts with the next gameweek
         lockDueRounds(gameweeks, now);
         playDueMatches(gameweeks, now);
@@ -163,8 +162,13 @@ public class SeasonService {
 
     /** Real managers of a side with a full XI who weren't in last season's leagues, in the order they joined the game. */
     private List<Squad> newcomers(Colours colours, Set<Long> listed) {
+        return readyManagers(s -> s.getUser().getColours() == colours && !listed.contains(s.getId()));
+    }
+
+    /** Real managers who pass the filter and have a full XI, in the order they joined the game. */
+    private List<Squad> readyManagers(Predicate<Squad> which) {
         return squadRepository.findAll().stream()
-                .filter(s -> !s.isAi() && s.getUser().getColours() == colours && !listed.contains(s.getId()))
+                .filter(s -> !s.isAi() && which.test(s))
                 .filter(this::hasFullXI)
                 .sorted(Comparator.comparing(Squad::getId)).toList();
     }
@@ -178,32 +182,16 @@ public class SeasonService {
     /** The real managers given, AI managers in the other places, and fixtures from the given gameweek on. No places if there aren't any squads. */
     private List<LeaguePlace> openLeague(Season season, Colours colours, int division, int fromGameweek, List<Squad> real) {
         List<Squad> managers = new ArrayList<>(real);
-        managers.addAll(leagueAiService.take(playingIn(season), colours, FixtureList.PLACES - real.size()));
+        managers.addAll(leagueAiService.take(placeRepository.squadIdsInSeason(season.getId()), colours, FixtureList.PLACES - real.size()));
         if (managers.size() < FixtureList.PLACES) {
             return List.of();
         }
         Collections.shuffle(managers, random);
         League league = leagueRepository.save(new League(season, colours, division));
-        List<LeaguePlace> places = new ArrayList<>();
-        for (int slot = 0; slot < FixtureList.PLACES; slot++) {
-            places.add(new LeaguePlace(league, slot, managers.get(slot)));
-        }
-        placeRepository.saveAll(places);
-
-        List<LeagueFixture> fixtures = new ArrayList<>();
-        for (int gameweek = fromGameweek, round = 0; gameweek <= season.getLastGameweek(); gameweek++) {
-            for (MatchType type : MatchType.values()) {
-                for (FixtureList.Pairing p : FixtureList.round(round++, FixtureList.PLACES)) {
-                    fixtures.add(new LeagueFixture(league, gameweek, type, places.get(p.home()), places.get(p.away())));
-                }
-            }
-        }
-        fixtureRepository.saveAll(fixtures);
+        List<LeaguePlace> places = placeRepository.saveAll(FixtureList.places(league, managers));
+        int rounds = (season.getLastGameweek() - fromGameweek + 1) * FixtureList.ROUNDS_PER_GAMEWEEK;
+        fixtureRepository.saveAll(FixtureList.byGameweek(league, places, rounds, n -> fromGameweek + n));
         return places;
-    }
-
-    private Set<Long> playingIn(Season season) {
-        return placeRepository.findBySeason(season.getId()).stream().map(p -> p.getSquad().getId()).collect(Collectors.toSet());
     }
 
     /** Gives every real manager with colours and a full XI a place, taking over from an AI manager. */
@@ -213,11 +201,8 @@ public class SeasonService {
             if (open.isEmpty()) {
                 continue; // nothing left to play for
             }
-            Set<Long> placed = playingIn(season);
-            List<Squad> waiting = squadRepository.findAll().stream()
-                    .filter(s -> !s.isAi() && s.getUser().getColours() != null && !placed.contains(s.getId()))
-                    .filter(this::hasFullXI)
-                    .sorted(Comparator.comparing(Squad::getId)).toList();
+            Set<Long> placed = placeRepository.squadIdsInSeason(season.getId());
+            List<Squad> waiting = readyManagers(s -> s.getUser().getColours() != null && !placed.contains(s.getId()));
             for (Squad squad : waiting) {
                 transactionTemplate.executeWithoutResult(status -> takePlace(season, squad, open.get(0)));
             }
@@ -279,15 +264,15 @@ public class SeasonService {
         }
         transactionTemplate.executeWithoutResult(status -> {
             for (LeaguePlace place : places) {
-                place.setSquad(leagueAiService.take(playingIn(place.getLeague().getSeason()), place.getLeague().getColours(), 1).get(0));
+                place.setSquad(leagueAiService.take(placeRepository.squadIdsInSeason(place.getLeague().getSeason().getId()), place.getLeague().getColours(), 1).get(0));
                 placeRepository.save(place);
             }
         });
     }
 
     private boolean hasStarted(Season season) {
-        return realFixtureRepository.findGameweeks().stream().filter(w -> w.gameweek() == season.getFirstGameweek())
-                .anyMatch(w -> !w.firstKickoff().isAfter(OffsetDateTime.now()));
+        GameweekWindow first = realFixtureRepository.gameweekWindows().get(season.getFirstGameweek());
+        return first != null && !first.firstKickoff().isAfter(OffsetDateTime.now());
     }
 
     // ------------------------------------------------------------ deadlines and matches
@@ -391,20 +376,10 @@ public class SeasonService {
         List<LeagueTable.Row> seeded = champions.stream().sorted(Comparator.comparingInt(LeagueTable.Row::points)
                 .thenComparingInt(r -> r.goalsFor() - r.goalsAgainst()).thenComparingInt(LeagueTable.Row::goalsFor).reversed()).toList();
         League playOff = leagueRepository.save(League.playOff(season));
-        List<LeaguePlace> places = new ArrayList<>();
-        for (int slot = 0; slot < seeded.size(); slot++) {
-            places.add(new LeaguePlace(playOff, slot, squadRepository.getReferenceById(seeded.get(slot).squadId())));
-        }
-        placeRepository.saveAll(places);
-        ZonedDateTime first = PrivateLeagueService.eveningAfter(now);
-        List<LeagueFixture> fixtures = new ArrayList<>();
-        for (int round = 0; round < FixtureList.roundsToMeetAll(places.size()); round++) {
-            for (FixtureList.Pairing p : FixtureList.round(round, places.size())) {
-                fixtures.add(new LeagueFixture(playOff, round + 1, first.plusDays(round).toOffsetDateTime(),
-                        places.get(p.home()), places.get(p.away())));
-            }
-        }
-        fixtureRepository.saveAll(fixtures);
+        List<LeaguePlace> places = placeRepository.saveAll(FixtureList.places(playOff,
+                seeded.stream().map(r -> squadRepository.getReferenceById(r.squadId())).toList()));
+        fixtureRepository.saveAll(FixtureList.byEvening(playOff, places, FixtureList.roundsToMeetAll(places.size()),
+                PrivateLeagueService.eveningAfter(now)));
     }
 
     static boolean isOver(GameweekWindow window, OffsetDateTime now) {

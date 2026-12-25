@@ -36,7 +36,7 @@ public class Match {
     @JsonIgnore
     private Squad initiatedBy;
 
-    /** null for a friendly, and for matches in the league that came before the colour leagues. */
+    /** null for a friendly. */
     @Enumerated(EnumType.STRING)
     @Column(name = "type")
     private MatchType type;
@@ -111,18 +111,6 @@ public class Match {
     /** Whether this match moved market prices. Only colour league matches with a real manager in them do. */
     @Column(name = "prices_updated", nullable = false, columnDefinition = "boolean not null default false")
     private boolean pricesUpdated;
-
-    /**
-     * "homeId-awayId" for a match in the old league, where every user played every other; null otherwise.
-     * Kept so that those matches stay in managers' histories as league matches.
-     */
-    @Column(name = "league_key", unique = true)
-    @JsonIgnore
-    private String leagueKey;
-
-    public boolean isLeague() {
-        return type != null || leagueKey != null;
-    }
 
     /** null for league matches, which nobody starts, and for matches played before this was recorded. */
     public Long getInitiatedBySquadId() {

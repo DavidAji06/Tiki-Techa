@@ -33,9 +33,6 @@ export const PLANS: Record<Plan, { name: string; effect: string }> = {
   DEFEND: { name: "Defend", effect: "Defence 20% stronger, attack 20% weaker" },
 };
 
-/** Mirrors GamePlan on the backend. */
-export const PLAN_EFFECT: Record<Plan, [attack: number, defence: number]> = { ATTACK: [1.2, 0.8], BALANCED: [1, 1], DEFEND: [0.8, 1.2] };
-
 /** Goals an attack is worth against a defence (mirrors MatchService and LeagueRatings): an average in a Season Match, rounded to the score in a Gameweek Match. */
 export function worth(type: MatchType, attack: number, defence: number) {
   const ratio = (Math.max(attack, 0) + 1) / (Math.max(defence, 0) + 1);

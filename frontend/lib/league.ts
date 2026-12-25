@@ -1,7 +1,7 @@
 import { LeagueRow } from "@/types/league";
 
 /** Table order: points, goal difference, goals scored, name (mirrors LeagueTable on the backend). */
-export const byStanding = (a: LeagueRow, b: LeagueRow) =>
+const byStanding = (a: LeagueRow, b: LeagueRow) =>
   b.points - a.points || b.goalsFor - b.goalsAgainst - (a.goalsFor - a.goalsAgainst) || b.goalsFor - a.goalsFor || (a.username < b.username ? -1 : 1);
 
 /** Where I'd stand after each result against an opponent, if one goal settles it. */

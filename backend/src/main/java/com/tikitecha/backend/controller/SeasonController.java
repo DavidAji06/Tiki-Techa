@@ -5,7 +5,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.tikitecha.backend.repository.SquadRepository;
 import com.tikitecha.backend.service.RivalryService;
 
 /** The latest seasons of the colour leagues, as everyone sees them, and every title won. */
@@ -14,15 +13,15 @@ import com.tikitecha.backend.service.RivalryService;
 public class SeasonController {
 
     private final RivalryService rivalryService;
-    private final SquadRepository squadRepository;
+    private final CurrentUser currentUser;
 
-    public SeasonController(RivalryService rivalryService, SquadRepository squadRepository) {
+    public SeasonController(RivalryService rivalryService, CurrentUser currentUser) {
         this.rivalryService = rivalryService;
-        this.squadRepository = squadRepository;
+        this.currentUser = currentUser;
     }
 
     @GetMapping
     public RivalryService.Seasons seasons(Authentication authentication) {
-        return rivalryService.seasons(squadRepository.findByUserUsername(authentication.getName()).orElse(null));
+        return rivalryService.seasons(currentUser.squad(authentication).orElse(null));
     }
 }

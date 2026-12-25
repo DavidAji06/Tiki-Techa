@@ -19,9 +19,9 @@ export function TypeTag({ type, large = false, short = false }: { type: MatchTyp
 }
 
 /** What sort of match this was. */
-export function Kind({ match }: { match: Pick<Match, "type" | "league"> }) {
+export function Kind({ match }: { match: Pick<Match, "type"> }) {
   if (match.type) return <span data-kind={match.type} className="kind-chip inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-sm font-semibold"><Icon name={MATCH_TYPES[match.type].icon} size={13} />{MATCH_TYPES[match.type].name}</span>;
-  return <span className={`whitespace-nowrap rounded bg-raised px-2 py-0.5 text-sm font-semibold ${match.league ? "text-turf" : "text-dim"}`}>{match.league ? "League" : "Friendly"}</span>;
+  return <span className="whitespace-nowrap rounded bg-raised px-2 py-0.5 text-sm font-semibold text-dim">Friendly</span>;
 }
 
 /** What decides this kind of match, and what doesn't. */

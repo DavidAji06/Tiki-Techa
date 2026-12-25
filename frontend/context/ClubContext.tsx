@@ -87,7 +87,7 @@ const REFRESH_MS = 60_000;
 
 /** Everything about the logged-in manager's club, loaded once and shared by every page. */
 export function ClubProvider({ children }: { children: ReactNode }) {
-  const { token, demo, ready, authFetch } = useAuth();
+  const { token, ready, authFetch } = useAuth();
   // remembers which token the data belongs to, so a previous user's club is never shown
   const [loaded, setLoaded] = useState<{ token: string; state: State } | null>(null);
 
@@ -112,7 +112,7 @@ export function ClubProvider({ children }: { children: ReactNode }) {
 
   // other managers' results and price changes turn up by themselves while the page is being looked at
   useEffect(() => {
-    if (!token || demo) return;
+    if (!token) return;
     let cancelled = false;
     const refresh = async () => {
       if (document.hidden) return;
@@ -124,7 +124,7 @@ export function ClubProvider({ children }: { children: ReactNode }) {
     const timer = setInterval(refresh, REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
     return () => { cancelled = true; clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
-  }, [token, demo, authFetch]);
+  }, [token, authFetch]);
 
   const state = useMemo<State>(() => {
     if (!ready) return { status: "loading" };

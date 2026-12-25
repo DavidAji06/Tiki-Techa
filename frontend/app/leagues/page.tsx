@@ -9,7 +9,6 @@ import { LeagueLine } from "@/components/PrivateLeaguesPanel";
 import { Page, PageHeader, Panel } from "@/components/ui";
 import { usePrivateLeagues } from "@/components/usePrivateLeagues";
 import { useAccount } from "@/context/AccountContext";
-import { useAuth } from "@/context/AuthContext";
 import { Club } from "@/context/ClubContext";
 import { clearInvite } from "@/lib/privateLeagues";
 
@@ -19,7 +18,6 @@ export default function PrivateLeaguesPage() {
 
 function PrivateLeagues({ club }: { club: Club }) {
   const router = useRouter();
-  const { demo } = useAuth();
   const { colours } = useAccount();
   const joining = usePrivateLeagues();
   const creating = usePrivateLeagues();
@@ -39,7 +37,7 @@ function PrivateLeagues({ club }: { club: Club }) {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <Panel title="Join with a code">
           <form className="grid gap-3" onSubmit={async (e) => { e.preventDefault(); open(await joining.send("/join", "POST", { code })); }}>
-            <label htmlFor="league-code" className="text-dim">Six letters and numbers, from whoever runs the league.{demo && " In the demo, try TECHA7."}</label>
+            <label htmlFor="league-code" className="text-dim">Six letters and numbers, from whoever runs the league.</label>
             <input id="league-code" className="field !min-h-14 text-center font-display !text-4xl font-bold uppercase tracking-[0.2em]" value={code} onChange={(e) => setCode(e.target.value)} maxLength={10} autoComplete="off" autoCapitalize="characters" spellCheck={false} required />
             {joining.error && <p role="alert" className="text-down">{joining.error}</p>}
             <button className="btn justify-self-start" disabled={joining.busy}>{joining.busy ? "Joining" : "Join league"}</button>

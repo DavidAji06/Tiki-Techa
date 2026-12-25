@@ -50,7 +50,6 @@ public class User {
         return new User(username, NO_LOGIN);
     }
 
-    public void disableLogin() { this.passwordHash = NO_LOGIN; }
     public boolean canLogIn() { return !NO_LOGIN.equals(passwordHash); }
 
     public Colours getColours() { return colours; }
