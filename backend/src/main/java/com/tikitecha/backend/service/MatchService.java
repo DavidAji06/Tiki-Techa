@@ -4,12 +4,11 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -118,14 +117,12 @@ public class MatchService {
         if (opponent.isAi()) {
             Tactic tactic = scoutOpponent(loadValidStarters(userSquadId, YOUR_SQUAD), opponent.getAiDifficulty());
             // the AI hosts: only the home side's tactic is applied
-            return runSimulation(new MatchSetup(opponentSquadId, THEIR_SQUAD, userSquadId, YOUR_SQUAD,
-                    userSquadId, tactic));
+            return runSimulation(new MatchSetup(opponentSquadId, userSquadId, userSquadId, tactic));
         }
 
         Long homeId = userAtHome ? userSquadId : opponentSquadId;
         Long awayId = userAtHome ? opponentSquadId : userSquadId;
-        return runSimulation(new MatchSetup(homeId, userAtHome ? YOUR_SQUAD : THEIR_SQUAD,
-                awayId, userAtHome ? THEIR_SQUAD : YOUR_SQUAD, userSquadId, Tactic.NONE));
+        return runSimulation(new MatchSetup(homeId, awayId, userSquadId, Tactic.NONE));
     }
 
     private static final String YOUR_SQUAD = "Your squad";
@@ -136,13 +133,17 @@ public class MatchService {
     }
 
     /** @param initiatorSquadId the squad whose manager started the match */
-    private record MatchSetup(Long homeSquadId, String homeLabel, Long awaySquadId, String awayLabel,
-                              Long initiatorSquadId, Tactic homeTactic) {}
+    private record MatchSetup(Long homeSquadId, Long awaySquadId, Long initiatorSquadId, Tactic homeTactic) {
+        /** How error messages name a side, from the point of view of the manager who started the match. */
+        String label(Long squadId) {
+            return squadId.equals(initiatorSquadId) ? YOUR_SQUAD : THEIR_SQUAD;
+        }
+    }
 
     /** The AI scouts the user's weaker side and adjusts its own tactic accordingly. */
     private Tactic scoutOpponent(List<SquadPlayer> userStarters, AiDifficulty level) {
-        double userAttack = calculateAttackRating(userStarters);
-        double userDefense = calculateDefenseRating(userStarters);
+        double userAttack = attackRating(userStarters);
+        double userDefense = defenseRating(userStarters);
         if (userDefense < userAttack) {
             return new Tactic(level.getTacticModifier(), 1.0); // exploit the weaker defense
         }
@@ -167,13 +168,15 @@ public class MatchService {
 
     private Match runSimulation(MatchSetup setup) {
         Long initiatorSquadId = setup.initiatorSquadId();
+        String homeLabel = setup.label(setup.homeSquadId());
+        String awayLabel = setup.label(setup.awaySquadId());
         Squad homeSquad = squadRepository.findById(setup.homeSquadId())
-                .orElseThrow(() -> new IllegalArgumentException(setup.homeLabel() + " was not found"));
+                .orElseThrow(() -> new IllegalArgumentException(homeLabel + " was not found"));
         Squad awaySquad = squadRepository.findById(setup.awaySquadId())
-                .orElseThrow(() -> new IllegalArgumentException(setup.awayLabel() + " was not found"));
+                .orElseThrow(() -> new IllegalArgumentException(awayLabel + " was not found"));
 
-        List<SquadPlayer> homeStarters = loadValidStarters(setup.homeSquadId(), setup.homeLabel());
-        List<SquadPlayer> awayStarters = loadValidStarters(setup.awaySquadId(), setup.awayLabel());
+        List<SquadPlayer> homeStarters = loadValidStarters(setup.homeSquadId(), homeLabel);
+        List<SquadPlayer> awayStarters = loadValidStarters(setup.awaySquadId(), awayLabel);
 
         SimulatedScore score = computeScore(homeStarters, awayStarters, setup.homeTactic());
 
@@ -181,8 +184,8 @@ public class MatchService {
             // the same lock the squad's transfers and lineup changes take, so they can't happen halfway through
             Squad initiator = squadRepository.findByIdForUpdate(initiatorSquadId)
                     .orElseThrow(() -> new IllegalArgumentException("Squad " + initiatorSquadId + " was not found"));
-            ensureStartersUnchanged(setup.homeSquadId(), setup.homeLabel(), homeStarters);
-            ensureStartersUnchanged(setup.awaySquadId(), setup.awayLabel(), awayStarters);
+            ensureStartersUnchanged(setup.homeSquadId(), homeLabel, homeStarters);
+            ensureStartersUnchanged(setup.awaySquadId(), awayLabel, awayStarters);
 
             Match match = new Match();
             // the initiator is one of the two sides: use the instance just loaded in this transaction
@@ -246,10 +249,10 @@ public class MatchService {
     }
 
     private SimulatedScore computeScore(List<SquadPlayer> homeStarters, List<SquadPlayer> awayStarters, Tactic homeTactic) {
-        double homeAttack = calculateAttackRating(homeStarters) * homeTactic.attackModifier();
-        double homeDefense = calculateDefenseRating(homeStarters) * homeTactic.defenseModifier();
-        double awayAttack = calculateAttackRating(awayStarters);
-        double awayDefense = calculateDefenseRating(awayStarters);
+        double homeAttack = attackRating(homeStarters) * homeTactic.attackModifier();
+        double homeDefense = defenseRating(homeStarters) * homeTactic.defenseModifier();
+        double awayAttack = attackRating(awayStarters);
+        double awayDefense = defenseRating(awayStarters);
 
         double homeExpectedGoals = calculateExpectedGoals(homeAttack, awayDefense);
         double awayExpectedGoals = calculateExpectedGoals(awayAttack, homeDefense);
@@ -262,12 +265,15 @@ public class MatchService {
         return sp.isCaptain() ? CAPTAIN_WEIGHT : 1.0;
     }
 
-    public static double calculateAttackRating(List<SquadPlayer> startingXI) {
-        return attackRating(startingXI, sp -> 1);
+    /** For ratings that leave form out. */
+    static final ToDoubleFunction<SquadPlayer> NO_FORM = sp -> 1;
+
+    public static double attackRating(List<SquadPlayer> startingXI) {
+        return attackRating(startingXI, NO_FORM);
     }
 
-    public static double calculateDefenseRating(List<SquadPlayer> startingXI) {
-        return defenseRating(startingXI, sp -> 1);
+    public static double defenseRating(List<SquadPlayer> startingXI) {
+        return defenseRating(startingXI, NO_FORM);
     }
 
     /** @param form what to multiply each player's goals and assists by */
@@ -406,18 +412,15 @@ public class MatchService {
 
         return matchPerformanceRepository.saveAll(starters.stream().map(sp -> {
             Player player = sp.getPlayer();
-            int goals = count(ours, e -> e.getEventType() == MatchEventType.GOAL && e.getPlayer() == player);
-            int assists = count(ours, e -> e.getAssistPlayer() == player);
-            boolean yellow = count(ours, e -> e.getEventType() == MatchEventType.YELLOW_CARD && e.getPlayer() == player) > 0;
-            boolean red = count(ours, e -> e.getEventType() == MatchEventType.RED_CARD && e.getPlayer() == player) > 0;
+            List<MatchEventType> his = ours.stream().filter(e -> e.getPlayer() == player).map(MatchEvent::getEventType).toList();
+            int goals = Collections.frequency(his, MatchEventType.GOAL);
+            int assists = (int) ours.stream().filter(e -> e.getAssistPlayer() == player).count();
+            boolean yellow = his.contains(MatchEventType.YELLOW_CARD);
+            boolean red = his.contains(MatchEventType.RED_CARD);
             return new MatchPerformance(match, player, homeSide, sp.isCaptain(), PerformanceRatings.rate(
                     player.getPositionId(), goals, assists, scored, conceded, yellow, red,
                     random.nextDouble() * 1.2 - 0.6), goals, assists);
         }).toList());
-    }
-
-    private static int count(List<MatchEvent> events, Predicate<MatchEvent> matching) {
-        return (int) events.stream().filter(matching).count();
     }
 
     /**
@@ -450,7 +453,7 @@ public class MatchService {
     }
 
     void updatePlayerValuations(Match match, Map<Integer, Double> predictions, List<Integer> scorerPlayerIds) {
-        Set<Integer> scorers = new LinkedHashSet<>(scorerPlayerIds);
+        Set<Integer> scorers = Set.copyOf(scorerPlayerIds);
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
 

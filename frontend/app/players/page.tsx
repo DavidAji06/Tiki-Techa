@@ -7,12 +7,10 @@ import PlayerDetails, { profit } from "@/components/PlayerDetails";
 import PriceTick from "@/components/PriceTick";
 import Shirt from "@/components/Shirt";
 import SquadSlots from "@/components/SquadSlots";
-import CylinderCarousel from "@/components/fx/CylinderCarousel";
 import { Change, EmptyState, Figures, Page, PageHeader, Panel, Skeleton } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useClub } from "@/context/ClubContext";
 import { apiUrl, errorText, formatChange, formatPrice } from "@/lib/api";
-import { leave, prepareFlight } from "@/lib/flight";
 import { inForm } from "@/lib/form";
 import { MAX_PER_TEAM, POSITION_IDS, SQUAD_LIMITS, SQUAD_SIZE, countByPosition, getPositionLabel } from "@/lib/positions";
 import { useSeen } from "@/lib/seen";
@@ -149,20 +147,15 @@ export default function MarketPage() {
       setConfirming(null);
     }
   }
-  /** Signs a player; the card he was signed from flies to his new place in the squad. */
-  const buy = (p: Player, card: Element | null | undefined) => {
-    const fly = prepareFlight(card);
-    return deal("buy", p, async () => {
-      setArrived(p.id);
-      await reload();
-      setMessage({ text: `${p.name} signed for ${formatPrice(p.nowCost)}. He's on your bench.` });
-      requestAnimationFrame(() => requestAnimationFrame(() => fly(document.querySelector(`[data-slot="${p.id}"]`))));
-    }, "The signing didn't go through. Try again.");
-  };
+  /** Signs a player; his new place in the squad pops in. */
+  const buy = (p: Player) => deal("buy", p, async () => {
+    setArrived(p.id);
+    await reload();
+    setMessage({ text: `${p.name} signed for ${formatPrice(p.nowCost)}. He's on your bench.` });
+  }, "The signing didn't go through. Try again.");
   const sell = (id: number) => {
     const entry = club!.players.find((x) => x.player.id === id)!;
     return deal("sell", entry.player, async () => {
-      await leave(document.querySelector(`[data-slot="${id}"]`));
       await reload();
       setMessage({ text: `${entry.player.name} sold for ${formatPrice(entry.player.nowCost)}.${entry.starting ? " He was in your XI, so pick a new starter on the Squad page." : ""}` });
     }, "The sale didn't go through. Try again.");
@@ -186,7 +179,7 @@ export default function MarketPage() {
     }
     const why = blocker(p);
     if (why) return <span className={big ? "block rounded-md bg-raised p-3 text-center font-semibold" : "whitespace-nowrap text-sm text-dim"}>{why}</span>;
-    return <button className={`btn ${size}`} disabled={busy || !club} onClick={(e) => buy(p, e.currentTarget.closest("[data-deal]")?.querySelector("[data-card]") ?? e.currentTarget.closest("[data-card]"))} aria-label={`Sign ${p.name} for ${formatPrice(p.nowCost)}`}>{big ? `Sign for ${formatPrice(p.nowCost)}` : "Sign"}</button>;
+    return <button className={`btn ${size}`} disabled={busy || !club} onClick={() => buy(p)} aria-label={`Sign ${p.name} for ${formatPrice(p.nowCost)}`}>{big ? `Sign for ${formatPrice(p.nowCost)}` : "Sign"}</button>;
   };
 
   const pickedPlayer = players.find((p) => p.id === selected);
@@ -210,16 +203,16 @@ export default function MarketPage() {
       {featured.length >= 8 && (
         <section className="mb-6" aria-labelledby="featured">
           <h2 id="featured" className="text-center">{showingRisers ? "Biggest risers this week" : "Top of the points chart"}</h2>
-          <CylinderCarousel items={featured} itemKey={(p) => p.id} label={showingRisers ? "Biggest risers this week" : "Players with the most points"} width={236} height={300} render={(p, front) => (
-            <article data-card data-pos={p.positionId} data-form={(front && inForm(form.get(p.id))) || undefined} className="pcard relative flex h-full flex-col items-center !p-4 text-center">
+          <ul className="mt-4 flex snap-x gap-4 overflow-x-auto pb-3">{featured.map((p) => (
+            <li key={p.id} data-pos={p.positionId} data-form={inForm(form.get(p.id)) || undefined} className="pcard relative flex h-[300px] w-[236px] shrink-0 snap-start flex-col items-center !p-4 text-center">
               <CardMarks positionId={p.positionId} captain={false} inForm={inForm(form.get(p.id))} />
               <Shirt club={p.team.shortName} size={92} />
               <h3 className="mt-3 line-clamp-2 text-2xl">{p.name}</h3>
               <p className="text-sm text-dim">{getPositionLabel(p.positionId)}, {p.team.name}</p>
               <p className="mt-2 flex items-baseline gap-2"><span className="font-display text-3xl font-bold">{formatPrice(p.nowCost)}</span>{showingRisers ? <Change value={movements!.get(p.id)!} /> : <span className="text-dim">{p.totalPoints} pts</span>}</p>
               <div className="mt-auto flex min-h-9 items-center">{action(p)}</div>
-            </article>
-          )} />
+            </li>
+          ))}</ul>
         </section>
       )}
 
@@ -269,7 +262,7 @@ export default function MarketPage() {
         {/* beside the cards on a wide screen, a sheet above the menu on a phone */}
         <aside aria-label="Selected player" className={`panel p-5 lg:sticky lg:top-4 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-16 max-lg:z-30 max-lg:max-h-[70dvh] max-lg:overflow-y-auto max-lg:rounded-b-none ${pickedPlayer ? "" : "max-lg:hidden"}`}>
           {pickedPlayer ? (
-            <div key={pickedPlayer.id} className="feed-in" data-deal>
+            <div key={pickedPlayer.id} className="feed-in">
               <PlayerDetails player={pickedPlayer} paid={club?.players.find((x) => x.player.id === pickedPlayer.id)?.purchasePrice} weeks={weeks?.id === pickedPlayer.id ? weeks.rows : undefined} />
               <div className="sticky -bottom-5 mt-2 grid gap-2 bg-surface py-3 lg:pb-0">{action(pickedPlayer, true)}<button className="btn btn-quiet lg:hidden" onClick={() => setSelected(null)}>Close</button></div>
             </div>

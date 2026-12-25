@@ -20,7 +20,7 @@ public final class LineupRules {
     private LineupRules() {}
 
     static void validateStartingXI(List<SquadPlayer> starters) {
-        validatePositions(starters.stream().map(sp -> sp.getPlayer().getPositionId()).toList());
+        validatePositions(positionsOf(starters));
     }
 
     /**
@@ -51,42 +51,42 @@ public final class LineupRules {
         return xi;
     }
 
-    // per position id
+    // how many of each position a starting XI may have, by position id
     private static final int[] FEWEST = {0, 1, 3, 2, 1};
     private static final int[] MOST = {0, 1, 5, 5, 3};
+    private static final String[] PLURAL = {"", "", "defenders", "midfielders", "forwards"};
 
     /** Whether the given starters form a legal starting XI (the squad can play a match). */
     public static boolean isValidStartingXI(List<SquadPlayer> starters) {
-        try {
-            validateStartingXI(starters);
-            return true;
-        } catch (IllegalStateException e) {
-            return false;
-        }
+        return problem(positionsOf(starters)) == null;
     }
 
     /** @throws IllegalStateException describing the first rule the given starters' positions break */
     static void validatePositions(List<Integer> positionIds) {
+        String problem = problem(positionIds);
+        if (problem != null) {
+            throw new IllegalStateException(problem);
+        }
+    }
+
+    /** The first rule the positions break, or null if they make a legal XI. */
+    private static String problem(List<Integer> positionIds) {
         if (positionIds.size() != 11) {
-            throw new IllegalStateException("Starting XI must contain exactly 11 players (has " + positionIds.size() + ")");
+            return "Starting XI must contain exactly 11 players (has " + positionIds.size() + ")";
         }
+        for (int position = GK; position <= FWD; position++) {
+            int wanted = position;
+            long count = positionIds.stream().filter(p -> p == wanted).count();
+            if (count < FEWEST[position] || count > MOST[position]) {
+                return position == GK
+                        ? "Starting XI must contain exactly 1 goalkeeper"
+                        : "Starting XI must contain between " + FEWEST[position] + " and " + MOST[position] + " " + PLURAL[position];
+            }
+        }
+        return null;
+    }
 
-        long gkCount = positionIds.stream().filter(p -> p == GK).count();
-        long defCount = positionIds.stream().filter(p -> p == DEF).count();
-        long midCount = positionIds.stream().filter(p -> p == MID).count();
-        long fwdCount = positionIds.stream().filter(p -> p == FWD).count();
-
-        if (gkCount != 1) {
-            throw new IllegalStateException("Starting XI must contain exactly 1 goalkeeper");
-        }
-        if (defCount < 3 || defCount > 5) {
-            throw new IllegalStateException("Starting XI must contain between 3 and 5 defenders");
-        }
-        if (midCount < 2 || midCount > 5) {
-            throw new IllegalStateException("Starting XI must contain between 2 and 5 midfielders");
-        }
-        if (fwdCount < 1 || fwdCount > 3) {
-            throw new IllegalStateException("Starting XI must contain between 1 and 3 forwards");
-        }
+    private static List<Integer> positionsOf(List<SquadPlayer> starters) {
+        return starters.stream().map(sp -> sp.getPlayer().getPositionId()).toList();
     }
 }

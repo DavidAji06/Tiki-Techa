@@ -1,7 +1,6 @@
 package com.tikitecha.backend.controller;
 
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -50,6 +49,9 @@ public class SquadController {
     /** Another manager's squad as anyone may see it: no budget and no purchase prices. */
     public record SquadDetail(SquadSummary summary, List<SquadMember> players) {}
     public record SquadMember(Player player, boolean starting, boolean captain) {}
+
+    /** The user's own squad, budget and purchase prices included. */
+    public record MySquad(Squad squad, List<SquadPlayer> players) {}
 
     public SquadController(SquadRepository squadRepository, SquadPlayerRepository squadPlayerRepository, TransferService transferService,
                            AiManagerService aiManagerService, SeasonService seasonService, CurrentUser currentUser) {
@@ -110,27 +112,17 @@ public class SquadController {
         boolean ready = LineupRules.isValidStartingXI(starters);
         return new SquadSummary(squad.getId(), squad.getUser().getUsername(), squad.getUser().getColours(), squad.isAi(), squad.getLeagueStrength() != null, squad.getAiDifficulty(),
                 players.size(), ready,
-                ready ? MatchService.calculateAttackRating(starters) : 0,
-                ready ? MatchService.calculateDefenseRating(starters) : 0);
+                ready ? MatchService.attackRating(starters) : 0,
+                ready ? MatchService.defenseRating(starters) : 0);
     }
 
     @GetMapping("/me")
     public ResponseEntity<?> getMySquad(Authentication authentication) {
         // the user first: a token for a deleted account is a 401, not a missing squad
         User user = currentUser.user(authentication);
-        Squad squad = squadRepository.findByUserId(user.getId()).orElse(null);
-
-        if (squad == null) {
-            return ResponseEntity.status(404).body("No squad found for this user");
-        }
-
-        List<SquadPlayer> players = squadPlayerRepository.findBySquadId(squad.getId());
-
-        Map<String, Object> response = new HashMap<>();
-        response.put("squad", squad);
-        response.put("players", players);
-
-        return ResponseEntity.ok(response);
+        return squadRepository.findByUserId(user.getId())
+                .<ResponseEntity<?>>map(squad -> ResponseEntity.ok(new MySquad(squad, squadPlayerRepository.findBySquadId(squad.getId()))))
+                .orElseGet(() -> ResponseEntity.status(404).body("No squad found for this user"));
     }
     
     @PatchMapping("/lineup")

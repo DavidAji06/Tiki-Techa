@@ -3,21 +3,17 @@
 import { ReactNode } from "react";
 import Icon from "@/components/Icon";
 import Shirt from "@/components/Shirt";
-import { useMomentum } from "@/components/fx/useMomentum";
 import { getPositionLabel } from "@/lib/positions";
 import { Player } from "@/types/player";
-
-type Momentum = ReturnType<typeof useMomentum<number>>;
 
 export const surname = (name: string) => name.split(" ").slice(-1)[0];
 
 /** A player on the pitch. With `card` he stands on a card: its border shows his position, and captains and in-form players stand out. */
-export function PlayerToken({ player, momentum, note, selected, dimmed, onPick, size = 46, card }: {
-  player: Player; momentum: Momentum; note?: ReactNode; selected?: boolean; dimmed?: boolean; onPick?: () => void; size?: number; card?: { captain: boolean; inForm?: boolean };
+export function PlayerToken({ player, note, selected, dimmed, onPick, size = 46, card }: {
+  player: Player; note?: ReactNode; selected?: boolean; dimmed?: boolean; onPick?: () => void; size?: number; card?: { captain: boolean; inForm?: boolean };
 }) {
   return (
-    <button ref={momentum.register(player.id)} onPointerDown={momentum.onPointerDown(player.id)} onDragStart={(e) => e.preventDefault()}
-      onClick={() => { if (!momentum.wasDrag()) onPick?.(); }} aria-pressed={onPick ? Boolean(selected) : undefined} aria-label={[player.name, player.team.name, card?.captain && "captain", card?.inForm && "in form"].filter(Boolean).join(", ")}
+    <button onClick={onPick} aria-pressed={onPick ? Boolean(selected) : undefined} aria-label={[player.name, player.team.name, card?.captain && "captain", card?.inForm && "in form"].filter(Boolean).join(", ")}
       className={`relative flex w-full max-w-[6.25rem] min-w-[3.6rem] select-none flex-col items-center rounded-md transition-opacity ${card ? "pcard" : "p-1"} ${dimmed ? "opacity-40" : ""} ${selected && !card ? "bg-turf text-on-turf" : ""}`}
       data-pos={card && player.positionId} data-captain={card?.captain || undefined} data-form={card?.inForm || undefined} data-selected={(card && selected) || undefined}>
       {card && <CardMarks positionId={player.positionId} captain={card.captain} inForm={card.inForm} />}

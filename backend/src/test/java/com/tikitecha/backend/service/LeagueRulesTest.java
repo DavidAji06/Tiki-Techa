@@ -125,7 +125,7 @@ class LeagueRulesTest {
         List<SquadPlayer> xi = players(1, true, XI);
         Map<Integer, Double> form = new HashMap<>();
         xi.forEach(sp -> form.put(sp.getPlayer().getId(), 0.10));
-        assertEquals(MatchService.calculateAttackRating(xi), LeagueRatings.season(xi, Map.of()).attack(), 1e-9);
+        assertEquals(MatchService.attackRating(xi), LeagueRatings.season(xi, Map.of()).attack(), 1e-9);
         assertEquals(11.0, LeagueRatings.season(xi, form).attack(), 1e-9);
         assertEquals(5.5 - 1.0, LeagueRatings.season(xi, form).defense(), 1e-9);
     }

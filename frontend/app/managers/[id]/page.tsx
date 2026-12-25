@@ -10,7 +10,6 @@ import Crest from "@/components/Crest";
 import { TypeTag } from "@/components/MatchType";
 import { Pitch, PlayerToken } from "@/components/Pitch";
 import Ratings from "@/components/Ratings";
-import { useMomentum } from "@/components/fx/useMomentum";
 import { EmptyState, Page, Panel, Skeleton } from "@/components/ui";
 import { usePlay } from "@/components/usePlay";
 import { useAuth } from "@/context/AuthContext";
@@ -53,7 +52,6 @@ function Loader({ id, club }: { id: number; club: Club }) {
 
 function Manager({ detail: { summary, players }, club }: { detail: SquadDetail; club: Club }) {
   const { play, playing, error } = usePlay(club);
-  const momentum = useMomentum<number>();
   const mine = club.squads.find((s) => s.id === club.squad.id);
   const isMe = summary.id === club.squad.id;
   const starters = players.filter((p) => p.starting).map((p) => p.player);
@@ -65,7 +63,7 @@ function Manager({ detail: { summary, players }, club }: { detail: SquadDetail; 
   const canPlay = summary.readyToPlay && Boolean(mine?.readyToPlay) && !playing;
   const captain = players.find((p) => p.captain)?.player.id;
   const titles = titlesOf(club.seasons?.honours, summary.username);
-  const token = (p: (typeof starters)[number]) => <PlayerToken player={p} momentum={momentum} size={50} note={formatPrice(p.nowCost)} card={{ captain: p.id === captain }} />;
+  const token = (p: (typeof starters)[number]) => <PlayerToken player={p} size={50} note={formatPrice(p.nowCost)} card={{ captain: p.id === captain }} />;
 
   return (
     <Page>

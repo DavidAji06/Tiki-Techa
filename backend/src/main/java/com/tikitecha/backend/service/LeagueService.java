@@ -1,6 +1,7 @@
 package com.tikitecha.backend.service;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -100,23 +101,31 @@ public class LeagueService {
         Map<Integer, GameweekWindow> gameweeks = realFixtureRepository.gameweekWindows();
         Colours colours = squad.getUser().getColours();
         List<LeaguePlace> history = placeRepository.findHistory(squad.getId());
-        Optional<LeaguePlace> current = placeRepository.findCurrent(squad.getId()).stream().findFirst();
-        Optional<League> toJoin = current.isPresent() ? Optional.empty() : leagueToJoin(colours);
-        Optional<LeaguePlace> mine = current.or(() -> toJoin.isPresent() ? Optional.empty()
-                : history.stream().findFirst().filter(p -> p.getLeague().getSeason().isFinished()));
-        Optional<League> league = mine.map(LeaguePlace::getLeague).or(() -> toJoin).or(() -> latestTopDivision(colours));
-        Finish previous = history.stream().filter(p -> p.getLeague().getSeason().isFinished()).findFirst().map(this::finish).orElse(null);
-        return league.map(l -> {
-            Season season = l.getSeason();
-            GameweekWindow first = gameweeks.get(season.getFirstGameweek());
-            List<FixtureInfo> fixtures = mine.map(place -> fixtureRepository.findByPlace(place.getId()).stream()
-                    .map(f -> info(f, place, gameweeks)).toList()).orElse(List.of());
-            return new LeagueInfo(new SeasonInfo(season.getNumber(), season.getFirstGameweek(), season.getLastGameweek(),
-                    season.isFinished() || first == null ? null : first.firstKickoff(), season.isFinished()),
-                    l.getColours(), l.getDivision(), mine.isPresent(), seasonService.table(l), fixtures,
-                    leagueMatchService.clubForm(squad, null), l.getChampion() == null ? null : l.getChampion().getId(),
-                    season.isFinished() ? new Movement(List.of(), List.of()) : movement(l), previous);
-        });
+        Optional<LeaguePlace> lastFinished = history.stream().filter(p -> p.getLeague().getSeason().isFinished()).findFirst();
+
+        // my place this season; failing that, the league I'd join; failing that, my last season if it's over;
+        // failing that, my side's top division
+        LeaguePlace mine = placeRepository.findCurrent(squad.getId()).stream().findFirst().orElse(null);
+        League league = mine != null ? mine.getLeague() : leagueToJoin(colours).orElse(null);
+        if (league == null) {
+            mine = history.stream().findFirst().filter(p -> p.getLeague().getSeason().isFinished()).orElse(null);
+            league = mine != null ? mine.getLeague() : latestTopDivision(colours).orElse(null);
+        }
+        if (league == null) {
+            return Optional.empty();
+        }
+
+        Season season = league.getSeason();
+        GameweekWindow first = gameweeks.get(season.getFirstGameweek());
+        LeaguePlace place = mine;
+        List<FixtureInfo> fixtures = mine == null ? List.of()
+                : fixtureRepository.findByPlace(mine.getId()).stream().map(f -> info(f, place, gameweeks)).toList();
+        return Optional.of(new LeagueInfo(new SeasonInfo(season.getNumber(), season.getFirstGameweek(), season.getLastGameweek(),
+                season.isFinished() || first == null ? null : first.firstKickoff(), season.isFinished()),
+                league.getColours(), league.getDivision(), mine != null, seasonService.table(league), fixtures,
+                leagueMatchService.clubForm(squad, null), league.getChampion() == null ? null : league.getChampion().getId(),
+                season.isFinished() ? new Movement(List.of(), List.of()) : movement(league),
+                lastFinished.map(this::finish).orElse(null)));
     }
 
     private Optional<League> latestTopDivision(Colours colours) {
@@ -141,8 +150,8 @@ public class LeagueService {
         List<List<Long>> real = divisions.stream().map(d -> seasonService.table(d).stream()
                 .filter(r -> !r.ai()).map(LeagueTable.Row::squadId).toList()).toList();
         List<List<Long>> next = Promotion.next(real, List.of(), FixtureList.PLACES);
-        List<Long> up = new java.util.ArrayList<>();
-        List<Long> down = new java.util.ArrayList<>();
+        List<Long> up = new ArrayList<>();
+        List<Long> down = new ArrayList<>();
         for (int d = 0; d < next.size(); d++) {
             for (Long squadId : next.get(d)) {
                 if (real.get(league.getDivision() - 1).contains(squadId)) {

@@ -2,14 +2,15 @@ package com.tikitecha.backend.service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,11 +125,12 @@ class LeagueAiService {
         if (best.isEmpty()) {
             return;
         }
-        Map<Long, Squad> playing = new HashMap<>();
-        placeRepository.findPlaying().stream().map(LeaguePlace::getSquad)
-                .filter(s -> s.getLeagueStrength() != null).forEach(s -> playing.put(s.getId(), s));
-        Map<Squad, AiSquadBuilder.Selection> selections = new HashMap<>();
-        playing.values().forEach(s -> selections.put(s, build(players, best.get(), s)));
+        // an AI manager can have places in several leagues, but its squad is rebuilt once
+        Collection<Squad> playing = placeRepository.findPlaying().stream().map(LeaguePlace::getSquad)
+                .filter(s -> s.getLeagueStrength() != null)
+                .collect(Collectors.toMap(Squad::getId, s -> s, (a, b) -> a)).values();
+        Map<Squad, AiSquadBuilder.Selection> selections = playing.stream()
+                .collect(Collectors.toMap(s -> s, s -> build(players, best.get(), s)));
         transactionTemplate.executeWithoutResult(status -> selections.forEach(aiManagerService::save));
         refreshedOn = today;
         log.info("Refreshed {} league AI squads", playing.size());

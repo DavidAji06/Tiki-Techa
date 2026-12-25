@@ -14,7 +14,6 @@ import { Pitch, PlayerToken } from "@/components/Pitch";
 import PrivateLeaguesPanel from "@/components/PrivateLeaguesPanel";
 import Results from "@/components/Results";
 import { PlayOffPanel, SeasonNews } from "@/components/SeasonPanels";
-import { useMomentum } from "@/components/fx/useMomentum";
 import { Change, Figures, Form, LeagueMissing, Page, Panel } from "@/components/ui";
 import { usePlay } from "@/components/usePlay";
 import { useAuth } from "@/context/AuthContext";
@@ -50,7 +49,6 @@ const EXAMPLE: Player[] = ([[4, "ARS", "Striker"], [4, "NEW", "Striker"], [3, "L
 }));
 
 function Landing() {
-  const momentum = useMomentum<number>();
   return (
     <div className="mx-auto grid max-w-[84rem] items-center gap-10 px-4 pb-16 pt-6 sm:px-8 lg:min-h-[calc(100dvh-5rem)] lg:grid-cols-[1fr_1.05fr]">
       <div>
@@ -67,7 +65,7 @@ function Landing() {
         <p className="mt-2 text-sm text-dim">Pick your colours when you join.</p>
       </div>
       <div>
-        <Pitch players={EXAMPLE} className="h-[34rem]" token={(p) => <PlayerToken player={p} momentum={momentum} size={54} />} />
+        <Pitch players={EXAMPLE} className="h-[34rem]" token={(p) => <PlayerToken player={p} size={54} />} />
         <p className="mt-3 text-sm text-dim">Go on, knock them about.</p>
       </div>
     </div>
@@ -113,7 +111,6 @@ function lastSeen(key: string, club: Club) {
 function Hub({ club }: { club: Club }) {
   const { username } = useAuth();
   const { play, playing, error } = usePlay(club);
-  const momentum = useMomentum<number>();
   const seenKey = `seen-match-${username}`;
   const [seen, setSeen] = useState(() => lastSeen(seenKey, club));
 
@@ -174,7 +171,7 @@ function Hub({ club }: { club: Club }) {
               <div className="mt-auto pt-8"><p className="mb-1 text-sm text-dim">Last five</p><Form form={results.slice(0, 5).map((r) => r.outcome).reverse().join("")} added={added} key={newest} /></div>
             </div>
             <div className="min-w-0 border-line max-md:border-t md:border-l">
-              <Pitch players={starters} className="h-[27rem] !rounded-none" token={(p) => <PlayerToken player={p} momentum={momentum} size={42} />} />
+              <Pitch players={starters} className="h-[27rem] !rounded-none" token={(p) => <PlayerToken player={p} size={42} />} />
               <div className="flex items-center justify-between gap-4 px-5 py-3"><span className="font-semibold">Your XI, {formation(starters.map((p) => p.positionId))}</span><Link href="/squad" className="link">Change lineup</Link></div>
             </div>
           </section>

@@ -9,7 +9,6 @@ import PlayerDetails from "@/components/PlayerDetails";
 import PriceTick from "@/components/PriceTick";
 import Shirt from "@/components/Shirt";
 import Icon from "@/components/Icon";
-import { useMomentum } from "@/components/fx/useMomentum";
 import { EmptyState, Figures, Page, PageHeader, Panel } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { nextDeadline } from "@/lib/privateLeagues";
@@ -57,12 +56,6 @@ function SquadBoard({ club }: { club: Club }) {
     return (next.length === 11 ? startingXIProblem(positions(next)) === null : withinXILimits(positions(next))) ? next : null;
   };
   const change = (next: number[]) => { setEdited(next); setSelected(null); setSelling(false); setMessage(null); };
-  const trySwap = (a: number, b: number) => {
-    const next = swapped(a, b);
-    if (next) change(next);
-    else setMessage({ text: xi.includes(a) === xi.includes(b) ? "Swap a starter with someone on the bench." : "That swap would break the formation rules.", bad: true });
-  };
-  const momentum = useMomentum<number>(trySwap);
 
   const pick = (id: number) => {
     setSelling(false);
@@ -104,7 +97,7 @@ function SquadBoard({ club }: { club: Club }) {
   };
   const deadline = nextDeadline(club);
   const token = (p: (typeof all)[number]) => (
-    <PlayerToken player={p} momentum={momentum} size={44} note={judged ? <span data-kind={judged} className="kind font-semibold">{numberFor(judged, p)}</span> : <PriceTick id={p.id} value={p.nowCost} from={lastPrices?.[p.id]} />} selected={selected === p.id}
+    <PlayerToken player={p} size={44} note={judged ? <span data-kind={judged} className="kind font-semibold">{numberFor(judged, p)}</span> : <PriceTick id={p.id} value={p.nowCost} from={lastPrices?.[p.id]} />} selected={selected === p.id}
       card={{ captain: p.id === captain, inForm: isInForm(club.gameweeks.get(p.id)) }}
       dimmed={selected !== null && selected !== p.id && !swapped(selected, p.id)} onPick={() => pick(p.id)} />
   );
@@ -114,7 +107,7 @@ function SquadBoard({ club }: { club: Club }) {
   return (
     <Page>
       <PageHeader title="Squad" aside={<Figures items={[{ label: "Players", value: `${all.length} of ${SQUAD_SIZE}` }, { label: "Squad value", value: formatPrice(value) }, { label: "To spend", value: formatPrice(club.squad.budgetRemaining) }]} />}>
-        Pick a player, then pick who to swap him with. With a mouse you can also drag one onto the other.{deadline && ` Your XI and captain next lock on ${deadlineText(deadline)}.`}
+        Pick a player, then pick who to swap him with.{deadline && ` Your XI and captain next lock on ${deadlineText(deadline)}.`}
       </PageHeader>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0">

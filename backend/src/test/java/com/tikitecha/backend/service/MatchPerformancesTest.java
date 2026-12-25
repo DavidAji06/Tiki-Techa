@@ -28,19 +28,19 @@ class MatchPerformancesTest {
     @Test
     void anAttackingCaptainOnlyLiftsTheAttack() {
         List<SquadPlayer> side = List.of(starter(4, 8, 0, 0), starter(3, 4, 0, 0), starter(2, 0, 4, 10));
-        assertEquals(6.0, MatchService.calculateAttackRating(side), 1e-9);
+        assertEquals(6.0, MatchService.attackRating(side), 1e-9);
         side.get(0).setCaptain(true);
-        assertEquals((8 * MatchService.CAPTAIN_WEIGHT + 4) / 2, MatchService.calculateAttackRating(side), 1e-9);
-        assertEquals(3.0, MatchService.calculateDefenseRating(side), 1e-9);
+        assertEquals((8 * MatchService.CAPTAIN_WEIGHT + 4) / 2, MatchService.attackRating(side), 1e-9);
+        assertEquals(3.0, MatchService.defenseRating(side), 1e-9);
     }
 
     @Test
     void aDefensiveCaptainNeverMakesTheDefenseWorse() {
         List<SquadPlayer> side = List.of(starter(1, 0, 0, 30), starter(2, 0, 1, 30));
-        double before = MatchService.calculateDefenseRating(side);
+        double before = MatchService.defenseRating(side);
         for (SquadPlayer captain : side) {
             side.forEach(sp -> sp.setCaptain(sp == captain));
-            assertTrue(MatchService.calculateDefenseRating(side) >= before);
+            assertTrue(MatchService.defenseRating(side) >= before);
         }
     }
 

@@ -20,7 +20,7 @@ export default function PlayerDetails({ player, paid, weeks }: { player: Player;
   return (
     <>
       <div className="flex items-center gap-4">
-        <span data-card><Shirt club={player.team.shortName} size={64} /></span>
+        <Shirt club={player.team.shortName} size={64} />
         <div className="min-w-0"><h2 className="!text-3xl">{player.name}</h2><p className="mt-1 text-dim">{getPositionLabel(player.positionId)}, {player.team.name}</p></div>
       </div>
       <dl className="mt-5">

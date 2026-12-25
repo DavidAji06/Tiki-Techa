@@ -5,8 +5,12 @@ import psycopg2
 from psycopg2.extras import execute_values
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 
-from env import load_env, require
+from dotenv import load_dotenv
+
+# the repo-root .env; real environment variables take precedence, as for the backend and docker compose
+ROOT_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 FPL_BASE_URL = "https://fantasy.premierleague.com/api"
 
@@ -219,8 +223,15 @@ def save_refresh(cursor, refreshed_at, gameweeks_played):
         (refreshed_at, gameweeks_played)
     )
 
+def require(key):
+    value = os.environ.get(key)
+    if not value:
+        raise RuntimeError(f"{key} is not set; copy .env.example to .env at the repo root and fill it in")
+    return value
+
+
 def main():
-    load_env()
+    load_dotenv(ROOT_ENV_FILE)
     print("Fetching bootstrap data (teams + players)...")
     bootstrap = fetch_bootstrap_data()
     fetched_at = datetime.now(timezone.utc)

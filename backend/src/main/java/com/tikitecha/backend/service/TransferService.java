@@ -98,12 +98,7 @@ public class TransferService {
         squadPlayer.setStarting(false);
         squadPlayerRepository.save(squadPlayer);
 
-        Transaction transaction = new Transaction();
-        transaction.setUser(squad.getUser());
-        transaction.setPlayer(player);
-        transaction.setType(TransactionType.BUY);
-        transaction.setPrice(price);
-        transactionRepository.save(transaction);
+        record(squad, player, TransactionType.BUY, price);
     }
 
     @Transactional
@@ -116,10 +111,7 @@ public class TransferService {
             throw new IllegalStateException("Player not in squad");
         }
 
-        // fetch the player to get the current price
-        Player player = playerRepository.findById(playerId)
-            .orElseThrow(() -> new IllegalArgumentException("Player not found"));
-
+        Player player = squadPlayer.getPlayer();
         BigDecimal sellPrice = player.getNowCost();
 
         // commit the sale
@@ -128,11 +120,16 @@ public class TransferService {
 
         squadPlayerRepository.delete(squadPlayer);
 
+        record(squad, player, TransactionType.SELL, sellPrice);
+    }
+
+    /** Adds a buy or sale to the user's transfer history. */
+    private void record(Squad squad, Player player, TransactionType type, BigDecimal price) {
         Transaction transaction = new Transaction();
         transaction.setUser(squad.getUser());
         transaction.setPlayer(player);
-        transaction.setType(TransactionType.SELL);
-        transaction.setPrice(sellPrice);
+        transaction.setType(type);
+        transaction.setPrice(price);
         transactionRepository.save(transaction);
     }
 
